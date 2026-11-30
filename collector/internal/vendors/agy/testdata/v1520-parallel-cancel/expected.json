@@ -1,0 +1,36 @@
+{
+ "scenario": "v1520-parallel-cancel",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "dc655c35-b101-4607-a2e5-acb4c06839d0",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Run 'cd src && python3 -m pytest -q' to see failures, fix the bugs in src/stats.py, rerun the tests until they pass, the",
+   "userTurns": 1,
+   "toolCalls": 3,
+   "pairedResults": 2,
+   "cancelledCalls": 1,
+   "inFlightCalls": 0,
+   "errors": 1,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 9654,
+    "output": 289,
+    "cacheRead": 0
+   },
+   "modelsByCall": [
+    "gemini-4-carbon"
+   ],
+   "fileEdits": []
+  }
+ ]
+}

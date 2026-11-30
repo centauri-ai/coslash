@@ -1,0 +1,42 @@
+{
+ "scenario": "v1520-resume",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "201e1d6a-c524-402b-9403-46a638a97158",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Fix the bug in mean() in src/stats.py (it adds 1). Only edit that function.",
+   "userTurns": 2,
+   "toolCalls": 4,
+   "pairedResults": 3,
+   "cancelledCalls": 1,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 1,
+   "tokens": {
+    "input": 27203,
+    "output": 610,
+    "cacheRead": 23872
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": [
+    "/home/dev/repo/src/stats.py"
+   ]
+  }
+ ]
+}

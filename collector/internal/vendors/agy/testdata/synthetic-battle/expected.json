@@ -1,0 +1,66 @@
+{
+ "scenario": "synthetic-battle",
+ "agyVersion": "1.5.20",
+ "synthetic": true,
+ "note": "hand-built: no real battle-mode data exists (R-01)",
+ "conversations": [
+  {
+   "id": "5ca1ab1e-0000-4000-8000-000000000002",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "battle-1",
+   "winnerId": "5ca1ab1e-0000-4000-8000-000000000003",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Write hello",
+   "userTurns": 1,
+   "toolCalls": 0,
+   "pairedResults": 0,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 1000,
+    "output": 100,
+    "cacheRead": 0
+   },
+   "modelsByCall": [
+    "gemini-4-carbon"
+   ],
+   "fileEdits": []
+  },
+  {
+   "id": "5ca1ab1e-0000-4000-8000-000000000003",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "battle-1",
+   "winnerId": "5ca1ab1e-0000-4000-8000-000000000003",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Write hello",
+   "userTurns": 1,
+   "toolCalls": 0,
+   "pairedResults": 0,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 1000,
+    "output": 100,
+    "cacheRead": 0
+   },
+   "modelsByCall": [
+    "gemini-4-carbon"
+   ],
+   "fileEdits": []
+  }
+ ]
+}
