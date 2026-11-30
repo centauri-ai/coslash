@@ -66,5 +66,10 @@ func (q *Queue) nextRetryDelayAt(now time.Time) time.Duration {
 			earliest = delay
 		}
 	}
+	if !q.state.IdleListRetryUntil.IsZero() && q.hasHeldIdleListingLocked() {
+		if delay := q.state.IdleListRetryUntil.Sub(now); delay > 0 && (earliest == 0 || delay < earliest) {
+			earliest = delay
+		}
+	}
 	return earliest
 }
