@@ -1,0 +1,34 @@
+{
+ "scenario": "v1520-killed-placeholder",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "d0267da4-52f0-4a03-b95c-5fb247c0a09a",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": true,
+   "hasTranscript": true,
+   "title": "Read every file in this repo one at a time, then write a detailed DESIGN.md (at least 60 lines) describing the library, ",
+   "userTurns": 1,
+   "toolCalls": 0,
+   "pairedResults": 0,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "modelsByCall": [],
+   "fileEdits": []
+  }
+ ]
+}

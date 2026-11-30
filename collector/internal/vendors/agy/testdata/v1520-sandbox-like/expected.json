@@ -1,0 +1,42 @@
+{
+ "scenario": "v1520-sandbox-like",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "5fc08f55-c6c8-428e-bfe0-9a8022540eeb",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Fix the bugs in src/stats.py (mean and median), add a docstring to each, and write a short CHANGES.md. Do not run comman",
+   "userTurns": 1,
+   "toolCalls": 5,
+   "pairedResults": 5,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 2,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 17720,
+    "output": 3000,
+    "cacheRead": 25496
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": [
+    "/home/dev/repo/src/stats.py",
+    "/home/dev/repo/CHANGES.md"
+   ]
+  }
+ ]
+}

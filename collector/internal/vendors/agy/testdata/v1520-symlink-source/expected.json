@@ -1,0 +1,42 @@
+{
+ "scenario": "v1520-symlink-source",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "d762e45b-8a4f-4429-b176-7708ade365ce",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Fix mean() in src/stats.py. Do not run commands.",
+   "userTurns": 1,
+   "toolCalls": 5,
+   "pairedResults": 5,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 2,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 19459,
+    "output": 1180,
+    "cacheRead": 33384
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": [
+    "/home/dev/repo/src/stats.py"
+   ]
+  }
+ ]
+}

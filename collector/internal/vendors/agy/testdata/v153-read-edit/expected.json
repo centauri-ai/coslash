@@ -1,0 +1,40 @@
+{
+ "scenario": "v153-read-edit",
+ "agyVersion": "1.5.3",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "2887aa4e-efec-4196-85df-33f7c7850efd",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "In this directory: read calc.py, fix the bug in add(), and reply with the corrected function.",
+   "userTurns": 1,
+   "toolCalls": 2,
+   "pairedResults": 2,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 17138,
+    "output": 571,
+    "cacheRead": 5043
+   },
+   "modelsByCall": [
+    "gemini-4-argon",
+    "gemini-4-argon",
+    "gemini-4-argon"
+   ],
+   "fileEdits": [
+    "/home/dev/repo/calc.py"
+   ]
+  }
+ ]
+}
