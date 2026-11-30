@@ -1,0 +1,38 @@
+{
+ "scenario": "v1520-tool-error",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "74e47b0c-4de6-4365-953f-5f1fd50a2182",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Start a long-running background task that reads app.py and then waits, using your background task tools if available, an",
+   "userTurns": 1,
+   "toolCalls": 4,
+   "pairedResults": 4,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 1,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 17847,
+    "output": 3033,
+    "cacheRead": 27219
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": []
+  }
+ ]
+}

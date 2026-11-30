@@ -1,0 +1,72 @@
+{
+ "scenario": "v1520-subagent",
+ "agyVersion": "1.5.20",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "0c9c3c7b-9c36-442c-8fd5-c6c3d45cad2b",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Use a subagent (invoke_subagent) to review src/stats.py and src/test_stats.py and report bugs back to you; then write th",
+   "userTurns": 1,
+   "toolCalls": 2,
+   "pairedResults": 2,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 1,
+   "tokens": {
+    "input": 41544,
+    "output": 4089,
+    "cacheRead": 7610
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": [
+    "/home/dev/repo/REVIEW.md"
+   ]
+  },
+  {
+   "id": "99ca62ba-35cf-42e2-b6e4-c03b494061e9",
+   "parentId": "0c9c3c7b-9c36-442c-8fd5-c6c3d45cad2b",
+   "agentName": "research",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev/repo"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "",
+   "userTurns": 0,
+   "toolCalls": 3,
+   "pairedResults": 3,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 1,
+   "tokens": {
+    "input": 16711,
+    "output": 5814,
+    "cacheRead": 1942
+   },
+   "modelsByCall": [
+    "gemini-4-carbon",
+    "gemini-4-carbon",
+    "gemini-4-carbon"
+   ],
+   "fileEdits": []
+  }
+ ]
+}

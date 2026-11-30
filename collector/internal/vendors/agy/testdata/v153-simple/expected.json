@@ -1,0 +1,36 @@
+{
+ "scenario": "v153-simple",
+ "agyVersion": "1.5.3",
+ "synthetic": false,
+ "conversations": [
+  {
+   "id": "c6dbb731-3fb5-4aa4-8c46-9a5712ee1d9b",
+   "parentId": "",
+   "agentName": "",
+   "battleId": "",
+   "winnerId": "",
+   "workspaceURIs": [
+    "file:///home/dev"
+   ],
+   "placeholder": false,
+   "hasTranscript": true,
+   "title": "Reply with exactly AGY_OK and nothing else.",
+   "userTurns": 1,
+   "toolCalls": 0,
+   "pairedResults": 0,
+   "cancelledCalls": 0,
+   "inFlightCalls": 0,
+   "errors": 0,
+   "systemMessages": 0,
+   "tokens": {
+    "input": 6427,
+    "output": 4,
+    "cacheRead": 0
+   },
+   "modelsByCall": [
+    "gemini-3.8-flash"
+   ],
+   "fileEdits": []
+  }
+ ]
+}
