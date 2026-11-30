@@ -27,3 +27,7 @@ func readOnlyDSN(path string) string {
 		}.Encode(),
 	}).String()
 }
+
+// The index reader (index.go) calls readOnlyDSN; this keeps the skeleton
+// lint-clean until it lands.
+var _ = readOnlyDSN
