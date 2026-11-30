@@ -86,4 +86,8 @@ func (r *Runner) resetCheckInBackoff() {
 func (r *Runner) BypassRetryBackoff() {
 	r.resetCheckInBackoff()
 	r.spaceFullUntil.Store(0)
+	r.attemptedLocations = nil
+	if r.Queue != nil {
+		_ = r.Queue.ClearIdleListingHold()
+	}
 }

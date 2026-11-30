@@ -59,6 +59,7 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 		r.lastLocationProbe = r.now()
 	}
 	var rounds [][]hubclient.V4ListItem
+	newLocationChange := false
 	for _, e := range entries {
 		if !locationEligible(e) || leftOut(e.Session, r.config.LeaveOut) {
 			continue
@@ -66,6 +67,9 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 		p, err := session.StoredLocations(ctx, "local", e.Selection.Agent, e.Selection.SessionID, e.ListedLocationVersion)
 		if err != nil {
 			return err
+		}
+		if p.Version > e.ListedLocationVersion && p.Version > r.attemptedLocations[e.Key] {
+			newLocationChange = true
 		}
 		slices.Reverse(p.Locations)
 		for i, l := range p.Locations {
@@ -83,6 +87,16 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 			rounds[i] = append(rounds[i], item)
 		}
 	}
+	if len(rounds) == 0 {
+		r.Queue.SetDeferredLocationListing(false)
+		return nil
+	}
+	if !newLocationChange && r.Queue.IdleListingHeld(r.now()) {
+		r.Queue.SetDeferredLocationListing(true)
+		return nil
+	}
+	r.Queue.SetDeferredLocationListing(false)
+	var retryAfter time.Duration
 	for _, round := range rounds {
 		for chunk := range slices.Chunk(round, 50) {
 			if err := r.ensureConsent(ctx); err != nil {
@@ -95,14 +109,30 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 			if len(batch) == 0 {
 				continue
 			}
+			if r.attemptedLocations == nil {
+				r.attemptedLocations = make(map[string]int64, len(batch))
+			}
+			for _, item := range batch {
+				r.attemptedLocations[item.LocalKeyHash] = max(r.attemptedLocations[item.LocalKeyHash], item.LocationVersion)
+			}
 			results, err := listBatchIsolating(ctx, lister, batch)
 			if err != nil {
 				return err
 			}
+			if d := listBatchRetryAfter(results); d > retryAfter {
+				retryAfter = d
+			}
 			if err = r.Queue.recordLocationResults(batch, results, r.now()); err != nil {
+				if retryAfter > 0 {
+					_ = r.Queue.HoldIdleListing(r.now().Add(retryAfter))
+					r.Queue.SetDeferredLocationListing(true)
+				}
 				return err
 			}
 		}
+	}
+	if retryAfter > 0 {
+		return r.Queue.HoldIdleListing(r.now().Add(retryAfter))
 	}
 	return nil
 }
