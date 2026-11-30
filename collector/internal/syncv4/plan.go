@@ -388,9 +388,12 @@ func (q *Queue) Prioritize(sessionID string) (bool, error) {
 			continue
 		}
 		prior := entry.Priority
+		priorHold := q.state.IdleListRetryUntil
 		entry.Priority = true
+		q.state.IdleListRetryUntil = time.Time{}
 		if err := q.save(); err != nil {
 			entry.Priority = prior
+			q.state.IdleListRetryUntil = priorHold
 			return false, err
 		}
 		return true, nil
