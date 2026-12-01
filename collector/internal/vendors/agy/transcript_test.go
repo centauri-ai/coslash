@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/centauri-ai/coslash/collector/internal/session"
-	"github.com/centauri-ai/coslash/collector/internal/vendors"
 )
 
 func trLogPath(home, id string) string {
@@ -498,18 +497,25 @@ func TestTranscriptPartialLineAndCorruption(t *testing.T) {
 		}
 	})
 
-	t.Run("corrupt middle line returns ErrInvalidData", func(t *testing.T) {
-		raw := `{"step_index": bad}` + "\n" + validStep + "\n"
-		_, err := parseTranscript(strings.NewReader(raw), false)
-		if !errors.Is(err, vendors.ErrInvalidData) {
-			t.Fatalf("err = %v, want ErrInvalidData", err)
+	t.Run("malformed rows are skipped between valid rows", func(t *testing.T) {
+		secondStep := strings.Replace(validStep, `"step_index":0`, `"step_index":2`, 1)
+		raw := validStep + "\n" + `{"step_index": bad}` + "\nnot-json\n" + secondStep + "\n"
+		tr, err := parseTranscript(strings.NewReader(raw), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if tr.Steps != 2 || tr.UserTurns != 2 || tr.Title != "Hello" {
+			t.Fatalf("got Steps=%d UserTurns=%d Title=%q, want 2 / 2 / Hello", tr.Steps, tr.UserTurns, tr.Title)
 		}
 	})
 
-	t.Run("non-json input returns ErrInvalidData", func(t *testing.T) {
-		_, err := parseTranscript(strings.NewReader("not-json-at-all\n"), false)
-		if !errors.Is(err, vendors.ErrInvalidData) {
-			t.Fatalf("err = %v, want ErrInvalidData", err)
+	t.Run("malformed row only returns empty transcript", func(t *testing.T) {
+		tr, err := parseTranscript(strings.NewReader("not-json-at-all\n"), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if tr.Steps != 0 {
+			t.Fatalf("Steps = %d, want 0", tr.Steps)
 		}
 	})
 }
@@ -691,6 +697,74 @@ func TestTranscriptCommandsAndFileEdits(t *testing.T) {
 	}
 	if s.Summary == nil || *s.Summary != "All edits and checks completed." {
 		t.Errorf("Summary = %v, want final recap", s.Summary)
+	}
+}
+
+func TestTranscriptFileEditsOnlyCompletedCalls(t *testing.T) {
+	tr := &transcript{Tools: []toolEvent{
+		{
+			Name:   "write_file",
+			Args:   map[string]any{"Path": "/repo/complete.go", "Content": "package complete"},
+			Result: "Created file /repo/complete.go",
+			Status: "DONE",
+		},
+		{
+			Name:   "edit_file",
+			Args:   map[string]any{"Path": "/repo/error.go", "Target": "old", "Replacement": "new"},
+			Status: "ERROR",
+		},
+		{
+			Name:       "replace_file_content",
+			Args:       map[string]any{"TargetFile": "/repo/running.go", "TargetContent": "old", "ReplacementContent": "new"},
+			Status:     "RUNNING",
+			Background: true,
+		},
+		{
+			Name:      "multi_replace_file_content",
+			Args:      map[string]any{"TargetFile": "/repo/cancelled.go", "ReplacementChunks": []any{}},
+			Cancelled: true,
+		},
+		{
+			Name:     "write_file",
+			Args:     map[string]any{"Path": "/repo/in-flight.go", "Content": "package pending"},
+			InFlight: true,
+		},
+	}}
+
+	var s session.Session
+	tr.apply(&s)
+	if got := trEditPaths(s.FileEdits); !slices.Equal(got, []string{"/repo/complete.go"}) {
+		t.Fatalf("FileEdits paths = %v, want only completed operation", got)
+	}
+	if s.EditedFileCount != 1 {
+		t.Fatalf("EditedFileCount = %d, want 1", s.EditedFileCount)
+	}
+}
+
+func TestTranscriptDryRunDetectionIgnoresShellComments(t *testing.T) {
+	for _, command := range []string{
+		"git commit -m 'release' # --dry-run is disabled",
+		"git commit -m 'release';# --dry-run is disabled",
+	} {
+		if trCommandHasDryRun(command) {
+			t.Errorf("trCommandHasDryRun(%q) = true, want false", command)
+		}
+		tr := &transcript{Tools: []toolEvent{{
+			Name:   "run_command",
+			Args:   map[string]any{"CommandLine": command},
+			Result: "[main abcdefg] release",
+			Status: "DONE",
+		}}}
+		_, commits, _ := tr.extractCommands()
+		if len(commits) != 1 {
+			t.Errorf("extractCommands(%q) returned %d commits, want 1", command, len(commits))
+		}
+	}
+	if !trCommandHasDryRun("git commit -m 'release' --dry-run") {
+		t.Error("trCommandHasDryRun should detect an actual dry-run option")
+	}
+	if !trCommandHasDryRun("git commit -m 'release'\\ # --dry-run") {
+		t.Error("trCommandHasDryRun should preserve a flag after an escaped space")
 	}
 }
 
