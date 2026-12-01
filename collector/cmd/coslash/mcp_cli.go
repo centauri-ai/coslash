@@ -180,9 +180,9 @@ func opencodeMCPConfigPath() (string, error) {
 // suffix) agent config. It changes only the added member, so the key order,
 // comments, formatting, and file mode of an existing config stay as they were.
 func writeMCPConfig(path, key, endpoint string, opencode bool) error {
-	var server any = map[string]string{"url": endpoint}
+	var server, legacy any = map[string]string{"url": endpoint}, nil
 	if opencode {
-		server = map[string]any{"type": "remote", "url": endpoint, "enabled": true, "oauth": map[string]string{"scope": "mcp:read mcp:ask"}}
+		server, legacy = openCodeMCPServer(endpoint, openCodeMCPScope), openCodeMCPServer(endpoint, openCodeLegacyMCPScope)
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -219,12 +219,15 @@ func writeMCPConfig(path, key, endpoint string, opencode bool) error {
 		if existing := root.Find("/" + key + "/" + mcpServerName); existing != nil {
 			previous := existing.Clone()
 			previous.Standardize()
-			encodedServer, _ := json.Marshal(server)
-			var previousValue, desiredValue any
-			if json.Unmarshal(previous.Pack(), &previousValue) != nil || json.Unmarshal(encodedServer, &desiredValue) != nil || !reflect.DeepEqual(previousValue, desiredValue) {
+			if sameMCPServer(previous.Pack(), server) {
+				return nil
+			}
+			scope := root.Find("/" + key + "/" + mcpServerName + "/oauth/scope")
+			if legacy == nil || scope == nil || !sameMCPServer(previous.Pack(), legacy) {
 				return errors.New("coSlash MCP already has different settings; review that entry before setup")
 			}
-			return nil
+			scope.Value = hujson.String(openCodeMCPScope)
+			return atomicfile.Write(path, root.Pack(), info.Mode().Perm(), nil)
 		}
 		parent, name, value = servers, mcpServerName, server
 	}
@@ -232,6 +235,23 @@ func writeMCPConfig(path, key, endpoint string, opencode bool) error {
 		return err
 	}
 	return atomicfile.Write(path, root.Pack(), info.Mode().Perm(), nil)
+}
+
+// Setup used to write the OpenCode scope "mcp:read mcp:ask", which Hub
+// rejects. It rewrites that scope in an entry that is otherwise unchanged.
+const (
+	openCodeMCPScope       = "hub:read"
+	openCodeLegacyMCPScope = "mcp:read mcp:ask"
+)
+
+func openCodeMCPServer(endpoint, scope string) map[string]any {
+	return map[string]any{"type": "remote", "url": endpoint, "enabled": true, "oauth": map[string]string{"scope": scope}}
+}
+
+func sameMCPServer(existing []byte, server any) bool {
+	encoded, _ := json.Marshal(server)
+	var previous, want any
+	return json.Unmarshal(existing, &previous) == nil && json.Unmarshal(encoded, &want) == nil && reflect.DeepEqual(previous, want)
 }
 
 // appendMember adds name as the last member of parent. When the member before

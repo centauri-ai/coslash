@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,15 +27,10 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 	var searchCalls atomic.Int32
 	var endpoint string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveTestHubMetadata(w, r, endpoint) {
+			return
+		}
 		switch r.URL.Path {
-		case "/.well-known/oauth-protected-resource/mcp":
-			_ = json.NewEncoder(w).Encode(map[string]any{"resource": endpoint, "authorization_servers": []string{serverOrigin(r)}})
-		case "/.well-known/oauth-authorization-server":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-				"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-				"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-			})
 		case "/oauth/register":
 			var body struct {
 				Name      string   `json:"client_name"`
@@ -94,15 +91,25 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"tools":[{"name":"coslash_delete_sessions","title":"Delete sessions","inputSchema":{"type":"object"},"annotations":{"destructiveHint":true}}]}}`, request.ID)
 			case "tools/call":
 				switch request.Params.Name {
-				case "coslash_search_sessions":
-					var args map[string]string
-					_ = json.Unmarshal(request.Params.Arguments, &args)
-					if args["query"] != "retry backoff" {
-						http.Error(w, "bad search query", http.StatusBadRequest)
+				case "coslash_search_sessions", "coslash_list_sessions":
+					want := map[string]any{"query": "retry backoff", "limit": 5.0, "space": "me"}
+					if request.Params.Name == "coslash_list_sessions" {
+						want = map[string]any{"agent": "codex", "repo": "team/api", "limit": 3.0}
+					}
+					var args map[string]any
+					if json.Unmarshal(request.Params.Arguments, &args) != nil || !reflect.DeepEqual(args, want) {
+						http.Error(w, "bad session query", http.StatusBadRequest)
 						return
 					}
 					searchCalls.Add(1)
 					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"items": []any{}, "next_cursor": nil}})
+				case "coslash_get_handoff":
+					var args map[string]any
+					if json.Unmarshal(request.Params.Arguments, &args) != nil || !reflect.DeepEqual(args, map[string]any{"id": "ses_1", "space": "org:team"}) {
+						http.Error(w, "bad handoff request", http.StatusBadRequest)
+						return
+					}
+					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"handoff": "# Handoff\x1b[31m\u202e\n\n- step \U0001F469\u200d\U0001F4BB\n", "untrusted": true}})
 				case "coslash_delete_sessions":
 					if toolRetries.Add(1) == 1 {
 						result := map[string]any{"isError": true, "structuredContent": map[string]any{"error": map[string]any{
@@ -137,33 +144,32 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 	}))
 	defer server.Close()
 	endpoint = server.URL + "/mcp"
-	credentialFile := filepath.Join(t.TempDir(), "hub-agent-credentials")
-	store := hubclient.FileCredentialStore{Path: credentialFile}
+	store, lockPath := newTestHubStore(t)
 	var output bytes.Buffer
-	cli := &hubAgentCLI{output: &output, credentials: store, http: server.Client(), now: time.Now, sleep: func(context.Context, time.Duration) error { return nil }, pollEvery: time.Millisecond, lockPath: filepath.Join(t.TempDir(), "agent-access.lock")}
+	cli := newTestHubCLI(&output, store, server.Client(), lockPath)
+	cli.sleep = func(context.Context, time.Duration) error { return nil }
 
 	if err := cli.run(context.Background(), []string{"login", "--hub", endpoint,
 		"--scope", "hub:read", "--scope", "hub:write", "--scope", "hub:share", "--scope", "hub:admin"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.run(context.Background(), []string{"tools"}); err != nil {
-		t.Fatal(err)
+	for _, args := range [][]string{
+		{"tools"},
+		{"search", "retry", "--limit", "5", "backoff", "--space", "me"},
+		{"sessions", "--agent", "codex", "--repo", "team/api", "--limit", "3"},
+		{"handoff", "ses_1", "--space", "org:team"},
+		{"call", "coslash_delete_sessions", `{"session_ids":["synthetic-session"]}`},
+	} {
+		if err := cli.run(context.Background(), args); err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
 	}
-	if err := cli.run(context.Background(), []string{"tools", "--json"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cli.run(context.Background(), []string{"search", "retry", "backoff"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cli.run(context.Background(), []string{"call", "coslash_delete_sessions", "--json", `{"session_ids":["synthetic-session"]}`}); err != nil {
-		t.Fatal(err)
-	}
-	if devicePolls.Load() != 2 || actionPolls.Load() != 2 || toolRetries.Load() != 2 || searchCalls.Load() != 1 {
+	if devicePolls.Load() != 2 || actionPolls.Load() != 2 || toolRetries.Load() != 2 || searchCalls.Load() != 2 {
 		t.Fatalf("poll/call counts = device %d, action %d, call %d, search %d", devicePolls.Load(), actionPolls.Load(), toolRetries.Load(), searchCalls.Load())
 	}
 	for _, expected := range []string{
 		"Open " + server.URL + "/agents/activate?user_code=ABCD-EFGH",
-		"coslash_delete_sessions\tDelete sessions", `"inputSchema"`, `"destructiveHint": true`,
+		`"title": "Delete sessions"`, `"inputSchema"`, `"destructiveHint": true`, "# Handoff[31m\n\n- step \U0001F469\u200d\U0001F4BB\n",
 		`"items"`,
 		"Human approval required. Open " + server.URL + "/approve/pa_test", `"deleted": 1`, "did not issue a refresh token",
 	} {
@@ -171,16 +177,11 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 			t.Errorf("CLI output missing %q: %s", expected, output.String())
 		}
 	}
-	if strings.Contains(output.String(), "access_secret") {
+	if strings.Contains(output.String(), "access_secret") || strings.ContainsAny(output.String(), "\x1b\u202e") {
 		t.Fatalf("CLI printed an OAuth token: %s", output.String())
 	}
-	stored, err := store.Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var credential hubAgentCredential
-	if json.Unmarshal([]byte(stored), &credential) != nil || credential.AccessToken != "access_secret" || credential.RefreshToken != "" || credential.ClientID != "client_test" {
-		t.Fatalf("stored Hub agent credentials are incomplete: %s", stored)
+	if credential := storedTestHubCredential(t, store); credential.AccessToken != "access_secret" || credential.RefreshToken != "" || credential.ClientID != "client_test" {
+		t.Fatalf("stored Hub agent credentials are incomplete: %+v", credential)
 	}
 }
 
@@ -188,15 +189,10 @@ func TestHubCLILogoutRevokesAndDeletesAgentCredentials(t *testing.T) {
 	var endpoint string
 	var revoked atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveTestHubMetadata(w, r, endpoint) {
+			return
+		}
 		switch r.URL.Path {
-		case "/.well-known/oauth-protected-resource/mcp":
-			_ = json.NewEncoder(w).Encode(map[string]any{"resource": endpoint, "authorization_servers": []string{serverOrigin(r)}})
-		case "/.well-known/oauth-authorization-server":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-				"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-				"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-			})
 		case "/oauth/revoke":
 			if err := r.ParseForm(); err != nil || r.Form.Get("client_id") != "client_test" || r.Form.Get("token") != "refresh_secret" {
 				http.Error(w, "unexpected revoke request", http.StatusBadRequest)
@@ -210,15 +206,12 @@ func TestHubCLILogoutRevokesAndDeletesAgentCredentials(t *testing.T) {
 	}))
 	defer server.Close()
 	endpoint = server.URL + "/mcp"
-	store := hubclient.FileCredentialStore{Path: filepath.Join(t.TempDir(), "hub-agent-credentials")}
-	credential := hubAgentCredential{HubURL: endpoint, Issuer: server.URL, ClientID: "client_test", AccessToken: "access_secret", RefreshToken: "refresh_secret", ExpiresAt: time.Now().Add(time.Hour)}
-	encoded, _ := json.Marshal(credential)
-	if err := store.Save(context.Background(), string(encoded)); err != nil {
-		t.Fatal(err)
-	}
+	store, lockPath := newTestHubStore(t)
+	credential := testHubCredential(endpoint, server.URL, time.Now().Add(time.Hour))
+	credential.RefreshToken = "refresh_secret"
+	saveTestHubCredential(t, store, credential)
 	var output bytes.Buffer
-	cli := &hubAgentCLI{output: &output, credentials: store, http: server.Client(), now: time.Now, sleep: sleepHubContext, pollEvery: time.Millisecond, lockPath: filepath.Join(t.TempDir(), "agent-access.lock")}
-	if err := cli.run(context.Background(), []string{"logout"}); err != nil {
+	if err := newTestHubCLI(&output, store, server.Client(), lockPath).run(context.Background(), []string{"logout"}); err != nil {
 		t.Fatal(err)
 	}
 	if !revoked.Load() || !strings.Contains(output.String(), "Hub credentials removed") {
@@ -230,12 +223,11 @@ func TestHubCLILogoutRevokesAndDeletesAgentCredentials(t *testing.T) {
 }
 
 func TestHubCLILogoutRemovesUnreadableCredential(t *testing.T) {
-	store := hubclient.FileCredentialStore{Path: filepath.Join(t.TempDir(), "hub-agent-credentials")}
+	store, lockPath := newTestHubStore(t)
 	if err := store.Save(context.Background(), `{"access_token":"truncated`); err != nil {
 		t.Fatal(err)
 	}
-	cli := &hubAgentCLI{output: &bytes.Buffer{}, credentials: store, lockPath: filepath.Join(t.TempDir(), "agent-access.lock")}
-	err := cli.logout(context.Background())
+	err := newTestHubCLI(io.Discard, store, nil, lockPath).logout(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "revoke this client in Hub settings") {
 		t.Fatalf("logout unreadable credential = %v", err)
 	}
@@ -245,58 +237,18 @@ func TestHubCLILogoutRemovesUnreadableCredential(t *testing.T) {
 }
 
 func TestHubCLIRefreshesAndPersistsRotatedTokens(t *testing.T) {
-	var refreshCalls atomic.Int32
-	var endpoint string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/.well-known/oauth-protected-resource/mcp":
-			_ = json.NewEncoder(w).Encode(map[string]any{"resource": endpoint, "authorization_servers": []string{serverOrigin(r)}})
-		case "/.well-known/oauth-authorization-server":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-				"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-				"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-			})
-		case "/oauth/token":
-			if err := r.ParseForm(); err != nil || r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "refresh_old" || r.Form.Get("resource") != endpoint {
-				http.Error(w, "unexpected refresh request", http.StatusBadRequest)
-				return
-			}
-			refreshCalls.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access_new", "refresh_token": "refresh_new", "token_type": "Bearer", "expires_in": 3600})
-		case "/mcp":
-			if r.Header.Get("Authorization") != "Bearer access_new" {
-				http.Error(w, "expected refreshed bearer", http.StatusUnauthorized)
-				return
-			}
-			_, _ = fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-	endpoint = server.URL + "/mcp"
-	store := hubclient.FileCredentialStore{Path: filepath.Join(t.TempDir(), "hub-agent-credentials")}
-	credential := hubAgentCredential{HubURL: endpoint, Issuer: server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(-time.Second)}
-	encoded, _ := json.Marshal(credential)
-	if err := store.Save(context.Background(), string(encoded)); err != nil {
+	// Only the refreshed access token is valid, so the request must use it.
+	fixture := newRotatingHubFixture(t, "access_unused", "refresh_old")
+	store, lockPath := newTestHubStore(t)
+	saveTestHubCredential(t, store, testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(-time.Second)))
+	if _, err := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath).mcpRequest(context.Background(), "ping", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	var output bytes.Buffer
-	cli := &hubAgentCLI{output: &output, credentials: store, http: server.Client(), now: time.Now, sleep: sleepHubContext, pollEvery: time.Millisecond, lockPath: filepath.Join(t.TempDir(), "agent-access.lock")}
-	if err := cli.listTools(context.Background(), true); err != nil {
-		t.Fatal(err)
+	if fixture.refreshCount() != 1 {
+		t.Fatalf("refresh calls = %d, want 1", fixture.refreshCount())
 	}
-	if refreshCalls.Load() != 1 {
-		t.Fatalf("refresh calls = %d, want 1", refreshCalls.Load())
-	}
-	stored, err := store.Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var updated hubAgentCredential
-	if json.Unmarshal([]byte(stored), &updated) != nil || updated.AccessToken != "access_new" || updated.RefreshToken != "refresh_new" {
-		t.Fatalf("rotated credentials were not persisted: %s", stored)
+	if updated := storedTestHubCredential(t, store); updated.AccessToken != "access_1" || updated.RefreshToken != "refresh_1" {
+		t.Fatalf("rotated credentials were not persisted: %+v", updated)
 	}
 }
 
@@ -348,15 +300,13 @@ func TestHubLoginScopesDefaultAndValidation(t *testing.T) {
 		}
 	}
 	cli := &hubAgentCLI{}
-	if err := cli.run(context.Background(), []string{"search"}); err == nil {
-		t.Fatal("accepted search without a query")
-	}
-}
-
-func TestHubCLIHelpDoesNotTouchCredentialStore(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := runCLI(&stdout, &stderr, []string{"hub", "--help"}); code != 0 || !strings.Contains(stdout.String(), "coslash hub login") || stderr.Len() != 0 {
-		t.Fatalf("hub help: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	for _, args := range [][]string{
+		{"search"}, {"search", "x", "--agent", "codex"}, {"search", "x", "--repo", "team/api"}, {"sessions", "auth"}, {"sessions", "--limit", "0"}, {"sessions", "--space"},
+		{"handoff"}, {"handoff", "a", "b"}, {"tools", "--json"}, {"call", "coslash_get_action", "--json", "{}"},
+	} {
+		if err := cli.run(context.Background(), args); err == nil {
+			t.Errorf("accepted %q", args)
+		}
 	}
 }
 
@@ -379,27 +329,42 @@ func serverOrigin(r *http.Request) string {
 	return "http://" + r.Host
 }
 
+func serveTestHubMetadata(w http.ResponseWriter, r *http.Request, endpoint string) bool {
+	origin := serverOrigin(r)
+	switch r.URL.Path {
+	case "/.well-known/oauth-protected-resource/mcp":
+		_ = json.NewEncoder(w).Encode(map[string]any{"resource": endpoint, "authorization_servers": []string{origin}})
+	case "/.well-known/oauth-authorization-server":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": origin, "registration_endpoint": origin + "/oauth/register",
+			"device_authorization_endpoint": origin + "/oauth/device_authorization",
+			"token_endpoint":                origin + "/oauth/token", "revocation_endpoint": origin + "/oauth/revoke",
+		})
+	default:
+		return false
+	}
+	return true
+}
+
 func writeTestRPC(w http.ResponseWriter, id int, result any) {
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }
 
 func TestHubGrantedScopePersistence(t *testing.T) {
-	scope := func(value string) *string { return &value }
 	t.Run("login uses server grant or requested scopes when omitted", func(t *testing.T) {
 		for _, test := range []struct {
 			grant *string
 			want  string
 		}{
-			{scope("hub:read"), "hub:read"},
-			{scope(""), ""},
+			{ptr("hub:read"), "hub:read"},
+			{ptr(""), ""},
 			{nil, "hub:read hub:write"},
 		} {
 			fixture := newLoginHubFixture(t)
 			fixture.scope = test.grant
-			dir := t.TempDir()
-			store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-			cli := newTestHubCLI(&bytes.Buffer{}, store, fixture.server.Client(), filepath.Join(dir, "agent-access.lock"))
+			store, lockPath := newTestHubStore(t)
+			cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath)
 			if err := cli.login(context.Background(), fixture.endpoint, "hub:read hub:write"); err != nil {
 				t.Fatal(err)
 			}
@@ -410,12 +375,11 @@ func TestHubGrantedScopePersistence(t *testing.T) {
 		}
 	})
 	t.Run("a credential without scope stays unknown", func(t *testing.T) {
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
+		store, lockPath := newTestHubStore(t)
 		if err := store.Save(context.Background(), `{"hub_url":"http://127.0.0.1:1/mcp","issuer":"http://127.0.0.1:1","client_id":"client_test","access_token":"access","expires_at":"2099-01-01T00:00:00Z"}`); err != nil {
 			t.Fatal(err)
 		}
-		cli := newTestHubCLI(&bytes.Buffer{}, store, nil, filepath.Join(dir, "agent-access.lock"))
+		cli := newTestHubCLI(io.Discard, store, nil, lockPath)
 		stored, err := cli.loadCredential(context.Background())
 		if err != nil || stored.Scope != nil {
 			t.Fatalf("legacy credential scope = %v, %v", stored.Scope, err)
@@ -434,19 +398,20 @@ func TestHubGrantedScopePersistence(t *testing.T) {
 		before, grant *string
 		want          *string
 	}{
-		{"refresh replaces the grant", scope("hub:read hub:write"), scope("hub:read"), scope("hub:read")},
-		{"refresh records an empty grant", scope("hub:read"), scope(""), scope("")},
-		{"refresh without scope keeps the known grant", scope("hub:read"), nil, scope("hub:read")},
-		{"refresh without scope keeps an empty grant", scope(""), nil, scope("")},
+		{"refresh replaces the grant", ptr("hub:read hub:write"), ptr("hub:read"), ptr("hub:read")},
+		{"refresh records an empty grant", ptr("hub:read"), ptr(""), ptr("")},
+		{"refresh without scope keeps the known grant", ptr("hub:read"), nil, ptr("hub:read")},
+		{"refresh without scope keeps an empty grant", ptr(""), nil, ptr("")},
 		{"refresh without scope keeps unknown", nil, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newRotatingHubFixture(t, "access_old", "refresh_old")
 			fixture.scope = test.grant
-			dir := t.TempDir()
-			store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-			saveTestHubCredential(t, store, hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(-time.Minute), Scope: test.before})
-			cli := newTestHubCLI(&bytes.Buffer{}, store, fixture.server.Client(), filepath.Join(dir, "agent-access.lock"))
+			store, lockPath := newTestHubStore(t)
+			credential := testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(-time.Minute))
+			credential.Scope = test.before
+			saveTestHubCredential(t, store, credential)
+			cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath)
 			if _, err := cli.mcpRequest(context.Background(), "ping", map[string]any{}); err != nil {
 				t.Fatal(err)
 			}

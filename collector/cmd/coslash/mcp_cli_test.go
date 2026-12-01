@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -111,12 +112,12 @@ func TestOpenCodeJSONCSetupPreservesCommentsAndExistingSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"// Keep this setting", "example/model", "other.example/mcp", mcpDefaultURL, `"scope": "mcp:read mcp:ask"`} {
+	for _, expected := range []string{"// Keep this setting", "example/model", "other.example/mcp", mcpDefaultURL, `"scope": "hub:read"`} {
 		if !strings.Contains(string(data), expected) {
 			t.Fatalf("missing %q in config: %s", expected, data)
 		}
 	}
-	want := "{\n  // Keep this setting\n  \"model\": \"example/model\",\n  \"mcp\": {\n    \"other\": {\"type\": \"remote\", \"url\": \"https://other.example/mcp\"},\n    \"coslash\": {\n      \"enabled\": true,\n      \"oauth\": {\n        \"scope\": \"mcp:read mcp:ask\"\n      },\n      \"type\": \"remote\",\n      \"url\": \"" + mcpDefaultURL + "\"\n    },\n  },\n}\n"
+	want := "{\n  // Keep this setting\n  \"model\": \"example/model\",\n  \"mcp\": {\n    \"other\": {\"type\": \"remote\", \"url\": \"https://other.example/mcp\"},\n    \"coslash\": {\n      \"enabled\": true,\n      \"oauth\": {\n        \"scope\": \"hub:read\"\n      },\n      \"type\": \"remote\",\n      \"url\": \"" + mcpDefaultURL + "\"\n    },\n  },\n}\n"
 	if string(data) != want {
 		t.Fatalf("OpenCode config =\n%s\nwant\n%s", data, want)
 	}
@@ -131,6 +132,34 @@ func TestOpenCodeJSONCSetupPreservesCommentsAndExistingSettings(t *testing.T) {
 	}
 	if _, err := opencodeMCPConfigPath(); err == nil {
 		t.Fatal("setup accepted two competing OpenCode config files")
+	}
+}
+
+func TestOpenCodeSetupReplacesOnlyTheLegacyScope(t *testing.T) {
+	legacyEntry := func(enabled bool) string {
+		return fmt.Sprintf(`{"type":"remote","url":%q,"enabled":%t,"oauth":{"scope":"mcp:read mcp:ask"}}`, mcpDefaultURL, enabled)
+	}
+	for _, jsonc := range []bool{false, true} {
+		path, comment := filepath.Join(t.TempDir(), "opencode.json"), ""
+		if jsonc {
+			path, comment = path+"c", "// keep\n"
+		}
+		setup := func(entry string) (string, string, error) {
+			original := "{" + comment + `"mcp":{"coslash":` + entry + "}}\n"
+			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := writeMCPConfig(path, "mcp", mcpDefaultURL, true)
+			data, _ := os.ReadFile(path)
+			return original, string(data), err
+		}
+		original, config, err := setup(legacyEntry(true))
+		if want := strings.Replace(original, "mcp:read mcp:ask", "hub:read", 1); err != nil || config != want {
+			t.Fatalf("jsonc=%t: legacy entry repair = %v\n%s\nwant\n%s", jsonc, err, config, want)
+		}
+		if _, _, err := setup(legacyEntry(false)); err == nil {
+			t.Fatalf("jsonc=%t: setup replaced an entry the user changed", jsonc)
+		}
 	}
 }
 
@@ -170,16 +199,7 @@ func TestMCPSwitchClearsNativeClientBeforePrompting(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX test executable")
 	}
-	root := t.TempDir()
-	commandLog := filepath.Join(root, "argv")
-	for _, executable := range []string{"claude", "codex", "opencode"} {
-		path := filepath.Join(root, executable)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", root)
-	t.Setenv("MCP_TEST_LOG", commandLog)
+	commandLog := installFakeMCPAgents(t, "claude", "codex", "opencode")
 	for _, agent := range []string{"claude", "codex", "opencode"} {
 		var stdout bytes.Buffer
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "switch", agent}); code != 0 {
@@ -206,16 +226,7 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX test executable")
 	}
-	root := t.TempDir()
-	commandLog := filepath.Join(root, "argv")
-	for _, executable := range []string{"claude", "codex", "opencode", "cursor-agent"} {
-		path := filepath.Join(root, executable)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", root)
-	t.Setenv("MCP_TEST_LOG", commandLog)
+	commandLog := installFakeMCPAgents(t, "claude", "codex", "opencode", "cursor-agent")
 	for _, agent := range []string{"claude", "codex"} {
 		var stdout bytes.Buffer
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "setup", agent}); code != 0 {
@@ -224,7 +235,6 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	}
 	for _, agent := range []string{"claude", "codex", "opencode", "cursor"} {
 		var stdout bytes.Buffer
-		stdout.Reset()
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "login", agent}); code != 0 {
 			t.Fatalf("login %s: %s", agent, stdout.String())
 		}
@@ -245,4 +255,20 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	if strings.Contains(string(data), "Bearer") || strings.Contains(string(data), "access_token") {
 		t.Fatalf("credential in agent argv: %q", data)
 	}
+}
+
+// installFakeMCPAgents puts POSIX stand-ins for the agent CLIs on PATH and
+// returns the file where they append their arguments.
+func installFakeMCPAgents(t *testing.T, executables ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	commandLog := filepath.Join(root, "argv")
+	for _, executable := range executables {
+		if err := os.WriteFile(filepath.Join(root, executable), []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("MCP_TEST_LOG", commandLog)
+	return commandLog
 }

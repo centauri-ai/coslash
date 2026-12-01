@@ -62,7 +62,7 @@ Package and directory level only. Each line names what the unit owns.
 
 ### Plugins (`plugins/coslash`)
 
-- The Claude Code and Codex plugin manifests and the `skills` (`doctor`, `handoff`, `hub`, `review`, `send`, `sessions`). The skills call the `coslash` CLI.
+- The Claude Code and Codex plugin manifests, the remote Hub MCP server in `.mcp.json`, and the `skills` (`handoff`, `hub`, `sessions`). The skills call the `coslash` CLI.
 
 ## Boundary rules
 

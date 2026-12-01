@@ -1,6 +1,6 @@
 {
   "name": "coslash",
-  "description": "Use local coSlash sessions, handoffs, agent launches, and diagnostics.",
+  "description": "Find local coSlash sessions and handoffs, launch agents and reviews from them, and use coSlash Hub.",
   "mcpServers": "./.mcp.json",
   "author": {
     "name": "Centauri AI",
