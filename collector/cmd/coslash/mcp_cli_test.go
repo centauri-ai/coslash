@@ -170,16 +170,7 @@ func TestMCPSwitchClearsNativeClientBeforePrompting(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX test executable")
 	}
-	root := t.TempDir()
-	commandLog := filepath.Join(root, "argv")
-	for _, executable := range []string{"claude", "codex", "opencode"} {
-		path := filepath.Join(root, executable)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", root)
-	t.Setenv("MCP_TEST_LOG", commandLog)
+	commandLog := installFakeMCPAgents(t, "claude", "codex", "opencode")
 	for _, agent := range []string{"claude", "codex", "opencode"} {
 		var stdout bytes.Buffer
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "switch", agent}); code != 0 {
@@ -206,16 +197,7 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX test executable")
 	}
-	root := t.TempDir()
-	commandLog := filepath.Join(root, "argv")
-	for _, executable := range []string{"claude", "codex", "opencode", "cursor-agent"} {
-		path := filepath.Join(root, executable)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", root)
-	t.Setenv("MCP_TEST_LOG", commandLog)
+	commandLog := installFakeMCPAgents(t, "claude", "codex", "opencode", "cursor-agent")
 	for _, agent := range []string{"claude", "codex"} {
 		var stdout bytes.Buffer
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "setup", agent}); code != 0 {
@@ -224,7 +206,6 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	}
 	for _, agent := range []string{"claude", "codex", "opencode", "cursor"} {
 		var stdout bytes.Buffer
-		stdout.Reset()
 		if code := runCLI(&stdout, &stdout, []string{"mcp", "login", agent}); code != 0 {
 			t.Fatalf("login %s: %s", agent, stdout.String())
 		}
@@ -245,4 +226,20 @@ func TestMCPSetupAndLoginInvokeAgentsWithoutCredentialArguments(t *testing.T) {
 	if strings.Contains(string(data), "Bearer") || strings.Contains(string(data), "access_token") {
 		t.Fatalf("credential in agent argv: %q", data)
 	}
+}
+
+// installFakeMCPAgents puts POSIX stand-ins for the agent CLIs on PATH and
+// returns the file where they append their arguments.
+func installFakeMCPAgents(t *testing.T, executables ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	commandLog := filepath.Join(root, "argv")
+	for _, executable := range executables {
+		if err := os.WriteFile(filepath.Join(root, executable), []byte("#!/bin/sh\nprintf '%s ' \"$@\" >> \"$MCP_TEST_LOG\"\nprintf '\\n' >> \"$MCP_TEST_LOG\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("MCP_TEST_LOG", commandLog)
+	return commandLog
 }

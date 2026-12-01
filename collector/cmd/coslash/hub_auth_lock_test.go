@@ -52,15 +52,10 @@ func newRotatingHubFixture(t *testing.T, access, refresh string) *rotatingHubFix
 }
 
 func (f *rotatingHubFixture) serve(w http.ResponseWriter, r *http.Request) {
+	if serveTestHubMetadata(w, r, f.endpoint) {
+		return
+	}
 	switch r.URL.Path {
-	case "/.well-known/oauth-protected-resource/mcp":
-		_ = json.NewEncoder(w).Encode(map[string]any{"resource": f.endpoint, "authorization_servers": []string{serverOrigin(r)}})
-	case "/.well-known/oauth-authorization-server":
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-			"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-			"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-		})
 	case "/oauth/token":
 		if r.ParseForm() != nil || r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("resource") != f.endpoint {
 			http.Error(w, "unexpected token request", http.StatusBadRequest)
@@ -147,6 +142,21 @@ func newTestHubCLI(output io.Writer, store hubclient.CredentialStore, client *ht
 	return &hubAgentCLI{output: output, credentials: store, http: client, now: time.Now, sleep: sleepHubContext, pollEvery: time.Millisecond, lockPath: lockPath}
 }
 
+func newTestHubStore(t *testing.T) (hubclient.FileCredentialStore, string) {
+	dir := t.TempDir()
+	return hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}, filepath.Join(dir, "agent-access.lock")
+}
+
+func testHubCredential(endpoint, issuer string, expiresAt time.Time) hubAgentCredential {
+	return hubAgentCredential{HubURL: endpoint, Issuer: issuer, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: expiresAt}
+}
+
+func shortenHubLockWait(t *testing.T) {
+	previous := hubAgentLockWait
+	hubAgentLockWait = 100 * time.Millisecond
+	t.Cleanup(func() { hubAgentLockWait = previous })
+}
+
 // TestHubConcurrentRefreshProcesses runs two separate CLI processes against
 // one credential file and a Hub that revokes a token family on replay.
 func TestHubConcurrentRefreshProcesses(t *testing.T) {
@@ -156,8 +166,7 @@ func TestHubConcurrentRefreshProcesses(t *testing.T) {
 	for _, mode := range []string{"expired", "unauthorized"} {
 		t.Run(mode, func(t *testing.T) {
 			fixture := newRotatingHubFixture(t, "access_old", "refresh_old")
-			dir := t.TempDir()
-			store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
+			store, lockPath := newTestHubStore(t)
 			expires := time.Now().Add(-time.Minute)
 			var release sync.Once
 			if mode == "unauthorized" {
@@ -170,8 +179,7 @@ func TestHubConcurrentRefreshProcesses(t *testing.T) {
 				fixture.holdBearer = "access_old"
 				t.Cleanup(func() { release.Do(func() { close(fixture.mcpRelease) }) })
 			}
-			saveTestHubCredential(t, store, hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: expires})
-			lockPath := filepath.Join(dir, "agent-access.lock")
+			saveTestHubCredential(t, store, testHubCredential(fixture.endpoint, fixture.server.URL, expires))
 
 			type child struct {
 				cmd    *exec.Cmd
@@ -312,17 +320,12 @@ func newLoginHubFixture(t *testing.T) *loginHubFixture {
 }
 
 func (f *loginHubFixture) serve(w http.ResponseWriter, r *http.Request) {
+	if serveTestHubMetadata(w, r, f.endpoint) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch r.URL.Path {
-	case "/.well-known/oauth-protected-resource/mcp":
-		_ = json.NewEncoder(w).Encode(map[string]any{"resource": f.endpoint, "authorization_servers": []string{serverOrigin(r)}})
-	case "/.well-known/oauth-authorization-server":
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-			"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-			"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-		})
 	case "/oauth/register":
 		f.clients++
 		w.WriteHeader(http.StatusCreated)
@@ -399,9 +402,7 @@ func startPendingLogin(t *testing.T, fixture *loginHubFixture, store hubclient.C
 func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	t.Run("logout supersedes a pending login", func(t *testing.T) {
 		fixture := newLoginHubFixture(t)
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		lockPath := filepath.Join(dir, "agent-access.lock")
+		store, lockPath := newTestHubStore(t)
 		release, result := startPendingLogin(t, fixture, store, lockPath)
 		if err := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath).logout(context.Background()); err != nil {
 			t.Fatal(err)
@@ -419,9 +420,7 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("later login supersedes an earlier pending login", func(t *testing.T) {
 		fixture := newLoginHubFixture(t)
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		lockPath := filepath.Join(dir, "agent-access.lock")
+		store, lockPath := newTestHubStore(t)
 		release, result := startPendingLogin(t, fixture, store, lockPath)
 		if err := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath).login(context.Background(), fixture.endpoint, "hub:read"); err != nil {
 			t.Fatal(err)
@@ -439,10 +438,9 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("refresh does not overwrite a later login", func(t *testing.T) {
 		fixture := newRotatingHubFixture(t, "access_old", "refresh_old")
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), filepath.Join(dir, "agent-access.lock"))
-		old := hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_old", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(-time.Minute)}
+		store, lockPath := newTestHubStore(t)
+		cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath)
+		old := testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(-time.Minute))
 		saveTestHubCredential(t, store, old)
 		newer := old
 		newer.ClientID, newer.AccessToken, newer.RefreshToken = "client_new", "access_new", "refresh_new"
@@ -458,10 +456,9 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("refresh does not resurrect a logout", func(t *testing.T) {
 		fixture := newRotatingHubFixture(t, "access_old", "refresh_old")
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), filepath.Join(dir, "agent-access.lock"))
-		old := hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_old", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(-time.Minute)}
+		store, lockPath := newTestHubStore(t)
+		cli := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath)
+		old := testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(-time.Minute))
 		saveTestHubCredential(t, store, old)
 		if err := cli.logout(context.Background()); err != nil {
 			t.Fatal(err)
@@ -475,10 +472,8 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("refresh does not supersede a pending login", func(t *testing.T) {
 		fixture := newLoginHubFixture(t)
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		lockPath := filepath.Join(dir, "agent-access.lock")
-		old := hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_old", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(time.Hour)}
+		store, lockPath := newTestHubStore(t)
+		old := testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(time.Hour))
 		saveTestHubCredential(t, store, old)
 		release, result := startPendingLogin(t, fixture, store, lockPath)
 		if _, err := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath).refreshIfNeeded(context.Background(), old, true); err != nil {
@@ -494,17 +489,13 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("lock timeout after consent revokes the new tokens", func(t *testing.T) {
 		fixture := newLoginHubFixture(t)
-		dir := t.TempDir()
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
-		lockPath := filepath.Join(dir, "agent-access.lock")
+		store, lockPath := newTestHubStore(t)
 		release, result := startPendingLogin(t, fixture, store, lockPath)
 		holder, err := lockHubAgentCredentials(context.Background(), lockPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		previous := hubAgentLockWait
-		hubAgentLockWait = 100 * time.Millisecond
-		t.Cleanup(func() { hubAgentLockWait = previous })
+		shortenHubLockWait(t)
 		release()
 		err = <-result
 		holder.Close()
@@ -517,31 +508,28 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 	})
 	t.Run("failed read-back is not success", func(t *testing.T) {
 		fixture := newLoginHubFixture(t)
-		dir := t.TempDir()
-		store := discardingCredentialStore{FileCredentialStore: hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}}
+		fileStore, lockPath := newTestHubStore(t)
+		store := discardingCredentialStore{FileCredentialStore: fileStore}
 		var output strings.Builder
-		err := newTestHubCLI(&output, store, fixture.server.Client(), filepath.Join(dir, "agent-access.lock")).login(context.Background(), fixture.endpoint, "hub:read")
+		err := newTestHubCLI(&output, store, fixture.server.Client(), lockPath).login(context.Background(), fixture.endpoint, "hub:read")
 		if err == nil || !strings.Contains(err.Error(), "not retained") || strings.Contains(output.String(), "Connected") {
 			t.Fatalf("login without read-back = %v, output %q", err, output.String())
 		}
 	})
 	t.Run("busy and cancelled locks return promptly", func(t *testing.T) {
-		dir := t.TempDir()
-		lockPath := filepath.Join(dir, "agent-access.lock")
+		store, lockPath := newTestHubStore(t)
 		holder, err := lockHubAgentCredentials(context.Background(), lockPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer holder.Close()
-		cli := newTestHubCLI(io.Discard, hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}, nil, lockPath)
+		cli := newTestHubCLI(io.Discard, store, nil, lockPath)
 		cancelled, cancel := context.WithCancel(context.Background())
 		cancel()
 		if _, err := cli.loadCredential(cancelled); !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled load = %v", err)
 		}
-		previous := hubAgentLockWait
-		hubAgentLockWait = 100 * time.Millisecond
-		defer func() { hubAgentLockWait = previous }()
+		shortenHubLockWait(t)
 		if _, err := cli.loadCredential(context.Background()); !errors.Is(err, errHubCredentialsBusy) {
 			t.Fatalf("busy load = %v", err)
 		}
@@ -586,13 +574,11 @@ func TestHubCredentialTransactionLifecycle(t *testing.T) {
 		file.Close()
 	})
 	t.Run("malformed revision fails closed", func(t *testing.T) {
-		dir := t.TempDir()
-		lockPath := filepath.Join(dir, "agent-access.lock")
+		store, lockPath := newTestHubStore(t)
 		if err := os.WriteFile(lockPath, []byte("not-a-revision\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		fixture := newLoginHubFixture(t)
-		store := hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}
 		err := newTestHubCLI(io.Discard, store, fixture.server.Client(), lockPath).login(context.Background(), fixture.endpoint, "hub:read")
 		if err == nil || !strings.Contains(err.Error(), "malformed") || fixture.clients != 0 {
 			t.Fatalf("login with malformed lock = %v, registrations=%d", err, fixture.clients)
@@ -673,7 +659,7 @@ func (k *fakeKeychain) Delete(context.Context) error {
 func TestHubLegacyMigrationTransaction(t *testing.T) {
 	fixture := newRotatingHubFixture(t, "access_old", "refresh_old")
 	dir := t.TempDir()
-	legacy, _ := json.Marshal(hubAgentCredential{HubURL: fixture.endpoint, Issuer: fixture.server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(-time.Minute)})
+	legacy, _ := json.Marshal(testHubCredential(fixture.endpoint, fixture.server.URL, time.Now().Add(-time.Minute)))
 	keychain := &fakeKeychain{value: string(legacy)}
 	store := hubclient.SealedFileCredentialStore{Path: filepath.Join(dir, "agent-access.enc"), Keychain: keychain}
 	lockPath := filepath.Join(dir, "agent-access.lock")

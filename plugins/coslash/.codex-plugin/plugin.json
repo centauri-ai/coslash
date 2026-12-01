@@ -1,6 +1,6 @@
 {
   "name": "coslash",
-  "description": "Use local coSlash sessions, handoffs, agent launches, and diagnostics.",
+  "description": "Find local coSlash sessions and handoffs, launch agents and reviews from them, and use coSlash Hub.",
   "author": {
     "name": "Centauri AI",
     "url": "https://github.com/centauri-ai"
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "coSlash",
     "shortDescription": "Use coSlash from Codex.",
-    "longDescription": "Find local agent sessions, produce canonical handoffs, launch Claude Code or Codex, and diagnose coSlash.",
+    "longDescription": "Find local agent sessions, produce canonical handoffs, launch agents and reviews from them, and read your coSlash Hub sessions, teams, and pull requests.",
     "developerName": "Centauri AI",
     "category": "Productivity",
     "capabilities": ["Interactive"],

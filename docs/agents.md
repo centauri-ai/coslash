@@ -37,7 +37,7 @@ Or for Cursor CLI, OpenCode, and Pi:
 npx skills@latest add centauri-ai/coslash -g -a cursor -a opencode -a pi --skill '*' -y
 ```
 
-If the app is stopped, the `sessions`, `handoff`, `send`, and `review` skills start it. The `doctor` skill works without the app.
+The `sessions`, `send`, and `review` skills need the coSlash app to be running. The `hub` skill uses the `coslash hub` commands below.
 
 The `stable` branch moves with each stable release. When you update coSlash, update the skills too:
 
@@ -55,8 +55,8 @@ If you use a custom `COSLASH_HOME` with Codex, a `shell_environment_policy` in `
 When your Hub has enabled its remote MCP service and your account has **Agent
 knowledge** enabled, configure an installed agent with `coslash mcp setup
 claude|codex|cursor|opencode`. Choose one agent name per command. Then run
-`coslash mcp login <agent>` and approve its `mcp:read` and `mcp:ask` access in
-the coSlash browser. The endpoint is `https://mcp.hub.coslash.io/mcp`; use
+`coslash mcp login <agent>` and approve its `hub:read` access in the coSlash
+browser. The endpoint is `https://mcp.hub.coslash.io/mcp`; use
 `--url <https://host/mcp>` on `setup` only for another deployment. Pairing a
 Local device does not authorize MCP.
 OpenCode setup preserves an existing `opencode.jsonc`, including comments and
