@@ -555,8 +555,37 @@ func TestValidAgentMatchesLocalAgents(t *testing.T) {
 			t.Fatalf("%s", agent)
 		}
 	}
+	if !validAgent(vendors.AgentAgy) {
+		t.Fatal("agy")
+	}
 	if validAgent("other") {
 		t.Fatal("other")
+	}
+}
+
+func TestRunSessionsAcceptsAgyAgentFilter(t *testing.T) {
+	if agent, id, ok := parseLocalSessionSelector("agy:session-1"); !ok || agent != "agy" || id != "session-1" {
+		t.Fatalf("selector = %q/%q/%v", agent, id, ok)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `[{"agent":"claude","id":"c-1","mtime":400},{"agent":"agy","id":"agy-older","mtime":100},{"agent":"agy","id":"agy-newest","mtime":300}]`)
+	}))
+	defer server.Close()
+	writeTestRuntime(t, server.URL, "secret")
+
+	var stdout, stderr bytes.Buffer
+	if code := runCLI(&stdout, &stderr, []string{"sessions", "--agent", "agy", "--recent", "1", "--json"}); code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, stderr.String())
+	}
+	var got []cliSession
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil || len(got) != 1 || got[0].Agent != "agy" || got[0].ID != "agy-newest" || got[0].Selector != "agy:agy-newest" {
+		t.Fatalf("sessions=%#v err=%v", got, err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI(&stdout, &stderr, []string{"sessions", "--agent", "unknown", "--json"}); code != 1 || stdout.Len() != 0 || stderr.String() != "Error: "+sessionsUsage()+"\n" {
+		t.Fatalf("unknown agent: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
 

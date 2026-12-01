@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	AgentAgy      = "agy"
 	AgentPi       = "pi"
 	AgentClaude   = "claude"
 	AgentCodex    = "codex"

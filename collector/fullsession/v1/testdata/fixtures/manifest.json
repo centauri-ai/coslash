@@ -18,6 +18,17 @@
       "valid": true
     },
     {
+      "path": "valid/agy.json",
+      "sha256": "c81ec79bac63f5c2e79d362d2c9ba706d120aa30b87be06183363b12a0998758",
+      "valid": true
+    },
+    {
+      "path": "invalid/unknown-agent.json",
+      "sha256": "2bfe67a4265dbc289dfaa0cd9761721319f94ec894b84a43f611fcf82c51c2e2",
+      "valid": false,
+      "reason": "unrecognized agent"
+    },
+    {
       "path": "valid/pi.json",
       "sha256": "227907b97cb20b1fb9415d4698068012a73007b1d2d3ac157086871a473ff802",
       "valid": true

@@ -45,7 +45,11 @@ const (
 	ArtifactSourceOpenCode = "opencode"
 	ArtifactSourceGrok     = "grok"
 	ArtifactSourcePi       = "pi"
+	ArtifactSourceAgy      = "agy"
 	ArtifactSourceCoSlash  = "coslash"
+
+	SourceKeyAgyIndexRow   = "agy-index-row"
+	SourceKeyAgyTranscript = "agy-transcript"
 
 	KindRawTranscript       = "raw-transcript"
 	KindRawSidecar          = "raw-sidecar"
@@ -197,14 +201,16 @@ var CoverageMatrix = []SupportStatus{
 	{Agent: "grok", SourceKind: SourceSSH, BlockingCode: ProblemUnsupported},
 	{Agent: "pi", SourceKind: SourceLocal, Supported: true},
 	{Agent: "pi", SourceKind: SourceSSH, BlockingCode: ProblemUnsupported},
+	{Agent: "agy", SourceKind: SourceLocal, Supported: true},
+	{Agent: "agy", SourceKind: SourceSSH, BlockingCode: ProblemUnsupported},
 }
 
 // usesDatabaseRows reports whether an agent's exporter captures database
-// projections (OpenCode, Cursor). Only those agents carry
+// projections (OpenCode, Cursor, Antigravity). Only those agents carry
 // session-backup-db-rows/v1 and raw-metadata-rows artifacts; Codex and Claude
 // never produce rows and must not declare them.
 func usesDatabaseRows(agent string) bool {
-	return agent == ArtifactSourceOpenCode || agent == ArtifactSourceCursor
+	return agent == ArtifactSourceOpenCode || agent == ArtifactSourceCursor || agent == ArtifactSourceAgy
 }
 
 // Freeze orders a complete family deterministically, fills byte evidence, and
@@ -368,7 +374,7 @@ func validate(manifest Manifest, requireHash bool) error {
 		return fmt.Errorf("%w: database projection version mismatch", ErrInvalid)
 	}
 	if (manifest.Source.Agent != ArtifactSourceCodex && manifest.Source.Agent != ArtifactSourceClaude &&
-		manifest.Source.Agent != ArtifactSourceOpenCode && manifest.Source.Agent != ArtifactSourceCursor && manifest.Source.Agent != ArtifactSourceGrok && manifest.Source.Agent != ArtifactSourcePi) ||
+		manifest.Source.Agent != ArtifactSourceOpenCode && manifest.Source.Agent != ArtifactSourceCursor && manifest.Source.Agent != ArtifactSourceGrok && manifest.Source.Agent != ArtifactSourcePi && manifest.Source.Agent != ArtifactSourceAgy) ||
 		(manifest.Source.Agent != ArtifactSourceCodex && manifest.Source.Kind != SourceLocal) ||
 		(manifest.Source.Kind != SourceLocal && manifest.Source.Kind != SourceSSH) ||
 		!identifier(manifest.Source.SourceID) || !identifier(manifest.Source.SourceRevision) {
@@ -436,8 +442,12 @@ func validate(manifest Manifest, requireHash bool) error {
 			return fmt.Errorf("%w: artifact source does not match kind", ErrInvalid)
 		}
 		if (!usesRows && artifact.Kind == KindRawMetadataRows) ||
-			(manifest.Source.Agent == "opencode" && (artifact.Kind == KindRawTranscript || artifact.Kind == KindRawSidecar)) {
+			(manifest.Source.Agent == "opencode" && (artifact.Kind == KindRawTranscript || artifact.Kind == KindRawSidecar)) ||
+			(manifest.Source.Agent == ArtifactSourceAgy && artifact.Kind == KindRawSidecar) {
 			return fmt.Errorf("%w: artifact kind does not match agent", ErrInvalid)
+		}
+		if manifest.Source.Agent == ArtifactSourceAgy && !validAgyArtifact(artifact) {
+			return fmt.Errorf("%w: invalid agy artifact", ErrInvalid)
 		}
 		sourceKey := artifact.MemberID + "\x00" + artifact.Kind + "\x00" + artifact.SourceKey
 		if seenSourceKeys[sourceKey] {
@@ -477,7 +487,7 @@ func validate(manifest Manifest, requireHash bool) error {
 		if kinds[KindParsedSessionRecord] != 1 || kinds[KindSessionEnrichment] != 1 {
 			return fmt.Errorf("%w: member %q has duplicate singleton artifacts", ErrInvalid, member.MemberID)
 		}
-		if (manifest.Source.Agent == "cursor" && kinds[KindRawMetadataRows] == 0) ||
+		if ((manifest.Source.Agent == "cursor" || manifest.Source.Agent == ArtifactSourceAgy) && kinds[KindRawMetadataRows] == 0) ||
 			(!usesRows && kinds[KindRawMetadataRows] != 0) {
 			return fmt.Errorf("%w: source metadata rows mismatch", ErrIncomplete)
 		}
@@ -525,8 +535,12 @@ func validateArtifactContents(manifest Manifest, blobs map[string][]byte) error 
 				return fmt.Errorf("%w: enrichment %q: %v", ErrInvalid, artifact.LogicalName, err)
 			}
 		case KindRawMetadataRows:
-			if _, err := DecodeDatabaseRows(blob, member.MemberID); err != nil {
+			rows, err := DecodeDatabaseRows(blob, member.MemberID)
+			if err != nil {
 				return err
+			}
+			if manifest.Source.Agent == ArtifactSourceAgy && prohibitedAgyPath(rows.Database) {
+				return fmt.Errorf("%w: prohibited agy database %q", ErrInvalid, rows.Database)
 			}
 		case KindSynthesis:
 			record, err := DecodeSynthesisRecord(blob)
@@ -703,6 +717,36 @@ func digest(value string) bool {
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+func validAgyArtifact(artifact Artifact) bool {
+	if prohibitedAgyPath(artifact.LogicalName) || prohibitedAgyPath(artifact.SourceKey) {
+		return false
+	}
+	switch artifact.Kind {
+	case KindRawMetadataRows:
+		return artifact.SourceKey == SourceKeyAgyIndexRow && artifact.MediaType == "application/json"
+	case KindRawTranscript:
+		return artifact.SourceKey == SourceKeyAgyTranscript
+	case KindRawSidecar:
+		return false
+	default:
+		return true
+	}
+}
+
+func prohibitedAgyPath(value string) bool {
+	lower := strings.ToLower(value)
+	if strings.HasSuffix(lower, ".db") || strings.HasSuffix(lower, ".db-wal") || strings.HasSuffix(lower, ".db-shm") {
+		return true
+	}
+	for _, part := range strings.Split(lower, "/") {
+		switch part {
+		case "conversations", ".user_uploaded", "implicit", "log":
 			return true
 		}
 	}

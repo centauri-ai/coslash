@@ -56,14 +56,17 @@ func TestLocalDiagnosticsCapabilityAndPlanBoundaries(t *testing.T) {
 	if d == nil || d.State != "partial" || d.PlanVersion == nil || *d.PlanVersion != 7 {
 		t.Fatalf("snapshot = %+v", d)
 	}
-	if d.Agents[0].Agent != "claude" || *d.Agents[0].Selected != 1 || d.Agents[0].Eligible != nil || d.Agents[0].Reasons.GlobalCap != nil {
-		t.Fatalf("claude = %+v", d.Agents[0])
+	if d.Agents[0].Agent != "agy" || len(d.Agents[0].Roots) != 0 || *d.Agents[0].Selected != 0 {
+		t.Fatalf("agy = %+v", d.Agents[0])
 	}
-	c := d.Agents[1]
+	if d.Agents[1].Agent != "claude" || *d.Agents[1].Selected != 1 || d.Agents[1].Eligible != nil || d.Agents[1].Reasons.GlobalCap != nil {
+		t.Fatalf("claude = %+v", d.Agents[1])
+	}
+	c := d.Agents[2]
 	if c.Agent != "codex" || *c.Selected != 2 || *c.Reasons.Deleted != 1 || *c.Reasons.Quiet != 1 || c.Roots[0].State != "missing" || c.Roots[1].State != "unknown" {
 		t.Fatalf("codex = %+v", c)
 	}
-	if d.Agents[3].Selected != nil {
+	if d.Agents[4].Selected != nil {
 		t.Fatal("unknown source was counted as a definite local selection")
 	}
 	encoded, err := json.Marshal(d)
@@ -72,7 +75,7 @@ func TestLocalDiagnosticsCapabilityAndPlanBoundaries(t *testing.T) {
 	}
 	q.state.CatchUpFrozenVersion = 6
 	d = q.localDiagnostics(now)
-	if d.Agents[0].Selected != nil || d.Agents[1].Reasons.Quiet != nil {
+	if d.Agents[1].Selected != nil || d.Agents[2].Reasons.Quiet != nil {
 		t.Fatal("stale plan selection reported")
 	}
 	q.state.HubCapabilities = nil
@@ -180,7 +183,7 @@ func TestDiagnosticsSelectionUsesActualFrozenPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := q.localDiagnostics(now)
-	if *d.Agents[0].Selected != 0 || *d.Agents[1].Selected != 2 || d.Agents[0].Reasons.GlobalCap != nil || d.Agents[0].Eligible != nil {
+	if *d.Agents[1].Selected != 0 || *d.Agents[2].Selected != 2 || d.Agents[1].Reasons.GlobalCap != nil || d.Agents[1].Eligible != nil {
 		t.Fatalf("selected counts do not match frozen cap")
 	}
 }
@@ -204,7 +207,7 @@ func TestDiagnosticsEmptyPlanDoesNotInventEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := q.localDiagnostics(now)
-	if d.Agents[1].Selected == nil || *d.Agents[1].Selected != 0 || d.Agents[1].Eligible != nil || d.Agents[1].Discovered != nil {
+	if d.Agents[2].Selected == nil || *d.Agents[2].Selected != 0 || d.Agents[2].Eligible != nil || d.Agents[2].Discovered != nil {
 		t.Fatal("unknown discovery was presented as an eligible total")
 	}
 }
@@ -236,7 +239,7 @@ func TestDiagnosticsWireAndCheckInDoNotRescanRoots(t *testing.T) {
 	q.state.HubCapabilities = []string{hubclient.CapabilityLocalDiagnostics}
 	q.diagnosticsAdvertised = true
 	d := q.localDiagnostics(time.Time{})
-	if d.Agents[0].Roots[0].State != "ok" {
+	if d.Agents[1].Roots[0].State != "ok" {
 		t.Fatal("check-in re-probed a root instead of using the scheduled snapshot")
 	}
 	newWire, err := json.Marshal(hubclient.V4Queue{LocalDiagnostics: d})
@@ -366,5 +369,37 @@ func TestDiagnosticsRollbackRecoversWithoutRestart(t *testing.T) {
 	}
 	if err := runner.SyncOnce(t.Context()); err != nil {
 		t.Fatalf("subsequent sync: %v", err)
+	}
+}
+
+func TestLocalDiagnosticsAgentsSortedWithAgyFirstAndEmptyRoots(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	q, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.diagnosticsAccount = func() hubclient.DiagnosticsAccount { return hubclient.DiagnosticsAccount{} }
+	q.SetDiagnosticsRoots(map[string]string{"~/.gemini/antigravity-cli": "ok"})
+	q.state.HubCapabilities = []string{hubclient.CapabilityLocalDiagnostics}
+	q.diagnosticsAdvertised = true
+	d := q.localDiagnostics(now)
+	if d == nil {
+		t.Fatal("diagnostics snapshot is nil")
+	}
+	wantOrder := []string{"agy", "claude", "codex", "cursor", "grok", "opencode", "pi"}
+	if len(d.Agents) != len(wantOrder) {
+		t.Fatalf("agents = %+v, want %v", d.Agents, wantOrder)
+	}
+	for i, agent := range d.Agents {
+		if agent.Agent != wantOrder[i] {
+			t.Fatalf("agents[%d] = %q, want %q", i, agent.Agent, wantOrder[i])
+		}
+		if i > 0 && d.Agents[i-1].Agent >= agent.Agent {
+			t.Fatalf("agents not strictly ascending at %d: %q >= %q", i, d.Agents[i-1].Agent, agent.Agent)
+		}
+		wantRoots := agent.Agent == "claude" || agent.Agent == "codex"
+		if (len(agent.Roots) > 0) != wantRoots || agent.Roots == nil {
+			t.Fatalf("agent %q roots = %#v, want non-nil empty=%v", agent.Agent, agent.Roots, !wantRoots)
+		}
 	}
 }
