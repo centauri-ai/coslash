@@ -275,7 +275,7 @@ func parseExactSessionIdentity(w http.ResponseWriter, r *http.Request) (exactSes
 	if identity.Agent == vendors.AgentPi && identity.SourceID == localSourceID {
 		validSessionID = validLocalPiIdentifier(identity.SessionID)
 	}
-	if !validAgent(identity.Agent) || (identity.Agent == vendors.AgentPi && identity.SourceID != localSourceID) || !validSessionID || !validOpaqueIdentifier(identity.Revision) {
+	if !validSessionAgent(identity.Agent) || (identity.Agent == vendors.AgentPi && identity.SourceID != localSourceID) || !validSessionID || !validOpaqueIdentifier(identity.Revision) {
 		http.Error(w, "invalid session identity", http.StatusBadRequest)
 		return exactSessionIdentity{}, false
 	}
@@ -295,8 +295,16 @@ func validAgent(agent string) bool {
 	return slices.Contains(localAgents, agent)
 }
 
+func validSessionAgent(agent string) bool {
+	return validAgent(agent) || agent == vendors.AgentAgy
+}
+
 func agentPipeList() string {
 	return strings.Join(localAgents, "|")
+}
+
+func sessionAgentPipeList() string {
+	return agentPipeList() + "|" + vendors.AgentAgy
 }
 
 func agentCommaList() string {

@@ -235,7 +235,7 @@ func (client *localAPIClient) request(method, path string, body io.Reader) ([]by
 }
 
 func sessionsUsage() string {
-	return "usage: coslash sessions [query] [--agent " + agentPipeList() + "] [--recent N] --json"
+	return "usage: coslash sessions [query] [--agent " + sessionAgentPipeList() + "] [--recent N] --json"
 }
 
 func sendUsage() string {
@@ -432,7 +432,7 @@ func runSessions(stdout io.Writer, args []string) error {
 		case argument == "--agent" && index+1 < len(args):
 			index++
 			agentFilter = args[index]
-			if !validAgent(agentFilter) {
+			if !validSessionAgent(agentFilter) {
 				return usage
 			}
 		case argument == "--recent" && index+1 < len(args):
@@ -529,7 +529,7 @@ func parseLocalSessionSelector(value string) (string, string, bool) {
 	if !found || id == "" {
 		return "", "", false
 	}
-	if !validAgent(agent) {
+	if !validSessionAgent(agent) {
 		return "", "", false
 	}
 	return agent, id, true
