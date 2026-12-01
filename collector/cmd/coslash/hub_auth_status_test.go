@@ -66,15 +66,10 @@ func (h *statusHub) serve(w http.ResponseWriter, r *http.Request) {
 	valid := h.valid[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 	onPing := h.onPing
 	h.mu.Unlock()
+	if serveTestHubMetadata(w, r, h.endpoint) {
+		return
+	}
 	switch {
-	case r.URL.Path == "/.well-known/oauth-protected-resource/mcp":
-		_ = json.NewEncoder(w).Encode(map[string]any{"resource": h.endpoint, "authorization_servers": []string{serverOrigin(r)}})
-	case r.URL.Path == "/.well-known/oauth-authorization-server":
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": serverOrigin(r), "registration_endpoint": serverOrigin(r) + "/oauth/register",
-			"device_authorization_endpoint": serverOrigin(r) + "/oauth/device_authorization",
-			"token_endpoint":                serverOrigin(r) + "/oauth/token", "revocation_endpoint": serverOrigin(r) + "/oauth/revoke",
-		})
 	case r.URL.Path == "/oauth/token":
 		if h.tokenStatus != 0 {
 			w.WriteHeader(h.tokenStatus)
@@ -143,10 +138,11 @@ func newStatusEnv(t *testing.T, scope *string, expires time.Duration) *statusEnv
 	t.Helper()
 	hub := newStatusHub(t)
 	hub.grant = scope
-	dir := t.TempDir()
-	env := &statusEnv{hub: hub, store: hubclient.FileCredentialStore{Path: filepath.Join(dir, "agent-access")}, lockPath: filepath.Join(dir, "agent-access.lock")}
-	env.cli = newTestHubCLI(io.Discard, env.store, hub.server.Client(), env.lockPath)
-	saveTestHubCredential(t, env.store, hubAgentCredential{HubURL: hub.endpoint, Issuer: hub.server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: time.Now().Add(expires), Scope: scope})
+	store, lockPath := newTestHubStore(t)
+	env := &statusEnv{hub: hub, store: store, lockPath: lockPath, cli: newTestHubCLI(io.Discard, store, hub.server.Client(), lockPath)}
+	credential := testHubCredential(hub.endpoint, hub.server.URL, time.Now().Add(expires))
+	credential.Scope = scope
+	saveTestHubCredential(t, store, credential)
 	return env
 }
 
@@ -231,7 +227,7 @@ func TestHubAuthStatus(t *testing.T) {
 	t.Run("account request refresh updates status", func(t *testing.T) {
 		env := newStatusEnv(t, nil, time.Hour)
 		start := time.Date(2040, time.January, 2, 3, 4, 5, 0, time.UTC)
-		saveTestHubCredential(t, env.store, hubAgentCredential{HubURL: env.hub.endpoint, Issuer: env.hub.server.URL, ClientID: "client_test", AccessToken: "access_old", RefreshToken: "refresh_old", ExpiresAt: start.Add(31 * time.Second)})
+		saveTestHubCredential(t, env.store, testHubCredential(env.hub.endpoint, env.hub.server.URL, start.Add(31*time.Second)))
 		var clockMu sync.Mutex
 		current := start
 		env.cli.now = func() time.Time {
@@ -445,9 +441,7 @@ func TestHubAuthStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer holder.Close()
-		previous := hubAgentLockWait
-		hubAgentLockWait = 100 * time.Millisecond
-		defer func() { hubAgentLockWait = previous }()
+		shortenHubLockWait(t)
 		check(t, env, want{"busy", "not_checked", "lock_timeout", 6})
 	})
 	t.Run("cancelled", func(t *testing.T) {
@@ -585,12 +579,12 @@ func TestHubAuthStatusDispatch(t *testing.T) {
 			t.Fatalf("%q: code=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
 		}
 	}
+	var stdout, stderr bytes.Buffer
+	if code := runCLI(&stdout, &stderr, []string{"hub", "--help"}); code != 0 || !strings.Contains(stdout.String(), "coslash hub login") || !strings.Contains(stdout.String(), "auth status [--json]") || stderr.Len() != 0 {
+		t.Fatalf("hub help: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
 	if _, err := os.Stat(filepath.Join(home, "coslash")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("help or usage touched the coSlash home: %v", err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := runCLI(&stdout, &stderr, []string{"hub", "--help"}); code != 0 || !strings.Contains(stdout.String(), "auth status [--json]") {
-		t.Fatalf("hub help = %d %q", code, stdout.String())
 	}
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux keeps Hub credentials in an isolated file; other platforms use the OS keychain")
@@ -608,17 +602,8 @@ func TestHubAuthStatusDispatch(t *testing.T) {
 	if code := runCLI(&stdout, &stderr, []string{"hub", "auth", "status"}); code != 3 || !strings.Contains(stdout.String(), "Status:    login required") || stderr.Len() != 0 {
 		t.Fatalf("text status without login: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	if code := runHubAuthCLIWithWriter(t); code != 1 {
-		t.Fatalf("write failure exit = %d", code)
+	stderr.Reset()
+	if code := runHubAuthCLI(failingWriter{}, &stderr, []string{"status", "--json"}); code != 1 || stderr.String() != "Error: could not write the Hub authentication status\n" {
+		t.Fatalf("write failure: code=%d stderr=%q", code, stderr.String())
 	}
-}
-
-func runHubAuthCLIWithWriter(t *testing.T) int {
-	t.Helper()
-	var stderr bytes.Buffer
-	code := runHubAuthCLI(failingWriter{}, &stderr, []string{"status", "--json"})
-	if stderr.String() != "Error: could not write the Hub authentication status\n" {
-		t.Fatalf("write failure stderr = %q", stderr.String())
-	}
-	return code
 }
