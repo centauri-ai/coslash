@@ -123,3 +123,52 @@ func TestPiAccountingAndContextClone(t *testing.T) {
 		t.Fatal("selected context did not change detail revision")
 	}
 }
+
+func TestAgyGeminiBareModelLookupAndExistingVendors(t *testing.T) {
+	gemini4Want, ok := models["gemini/gemini-4-carbon"]
+	if !ok {
+		t.Fatal("models.json missing gemini/gemini-4-carbon")
+	}
+	cases := []struct {
+		model     string
+		wantFound bool
+		wantRef   string
+	}{
+		{model: "gemini-4-carbon", wantFound: true, wantRef: "gemini/gemini-4-carbon"},
+		{model: "gemini-4-argon", wantFound: true, wantRef: "gemini/gemini-4-argon"},
+		{model: "gemini-3.8-flash", wantFound: true, wantRef: "gemini-3.8-flash"},
+		{model: "agy-unknown", wantFound: false},
+		{model: "other/gemini-4-carbon", wantFound: false},
+		{model: "claude-sonnet-4-5-20250929", wantFound: true},
+		{model: "gpt-5", wantFound: true, wantRef: "gpt-5"},
+		{model: "openai.gpt-5", wantFound: true, wantRef: "gpt-5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.model, func(t *testing.T) {
+			got, found := modelInfoFor(tc.model)
+			if found != tc.wantFound {
+				t.Fatalf("modelInfoFor(%q) found = %v, want %v", tc.model, found, tc.wantFound)
+			}
+			if !tc.wantFound {
+				return
+			}
+			if tc.wantRef != "" {
+				want := models[tc.wantRef]
+				if got != want {
+					t.Fatalf("modelInfoFor(%q) = %+v, want %+v", tc.model, got, want)
+				}
+			}
+		})
+	}
+	window := ContextWindowFor("gemini-4-carbon")
+	if window == nil || *window != gemini4Want.ContextWindow {
+		t.Fatalf("ContextWindowFor(gemini-4-carbon) = %v, want %d", window, gemini4Want.ContextWindow)
+	}
+	unpriced := UnpricedModels(map[string]ModelTokens{
+		"gemini-4-carbon": {InputTokens: 1_000_000},
+		"agy-unknown":     {InputTokens: 100},
+	})
+	if len(unpriced) != 1 || unpriced[0] != "agy-unknown" {
+		t.Fatalf("UnpricedModels = %v, want [agy-unknown]", unpriced)
+	}
+}

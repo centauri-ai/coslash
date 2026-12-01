@@ -58,6 +58,9 @@ func main() {
 	piManifest, piBlobs := piFixture()
 	writeBundle(filepath.Join(root, "valid", "pi"), piManifest, piBlobs, "")
 	entries = append(entries, fixtureEntry{Path: "valid/pi", Valid: true})
+	agyManifest, agyBlobs := agyFixture()
+	writeBundle(filepath.Join(root, "valid", "agy"), agyManifest, agyBlobs, "")
+	entries = append(entries, fixtureEntry{Path: "valid/agy", Valid: true})
 	invalid := []struct {
 		name   string
 		reason string
@@ -113,6 +116,11 @@ func main() {
 		{"unknown-required-version", "unknown required version", func(m sessionbackupv1.Manifest, b map[string][]byte) (sessionbackupv1.Manifest, map[string][]byte, string) {
 			m.RequiredVersions = append(m.RequiredVersions, "session-backup/future")
 			sort.Strings(m.RequiredVersions)
+			m.CompleteBackupSHA256 = rehash(m)
+			return m, b, ""
+		}},
+		{"unknown-agent", "unrecognized source agent", func(m sessionbackupv1.Manifest, b map[string][]byte) (sessionbackupv1.Manifest, map[string][]byte, string) {
+			m.Source.Agent = "unknown"
 			m.CompleteBackupSHA256 = rehash(m)
 			return m, b, ""
 		}},
@@ -179,6 +187,115 @@ func piFixture() (sessionbackupv1.Manifest, map[string][]byte) {
 			artifact(parsed, record.SessionID, "coslash", sessionbackupv1.KindParsedSessionRecord, record.RevisionID, "application/json"),
 			artifact(enrichment, record.SessionID, "coslash", sessionbackupv1.KindSessionEnrichment, "session-overlay", "application/json"),
 		},
+	}, blobs)
+	if err != nil {
+		panic(err)
+	}
+	return manifest, blobs
+}
+
+func agyFixture() (sessionbackupv1.Manifest, map[string][]byte) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "fullsession", "v1", "testdata", "fixtures", "valid", "agy.json"))
+	if err != nil {
+		panic(err)
+	}
+	rootRecord, err := fullsessionv1.Decode(data)
+	if err != nil {
+		panic(err)
+	}
+	rootRecord.Session.WorkingDirectory = "synthetic-workspace"
+	rootRecord, err = fullsessionv1.Freeze(rootRecord)
+	if err != nil {
+		panic(err)
+	}
+	rootRecordBytes, err := fullsessionv1.Marshal(rootRecord)
+	if err != nil {
+		panic(err)
+	}
+	childMemberID := "agy-child"
+	subCost := int64(1_200)
+	childRecord := rootRecord
+	childRecord.SessionID = childMemberID
+	childRecord.ParentSessionID = rootRecord.SessionID
+	childRecord.Session.Subagents = []fullsessionv1.Subagent{}
+	childRecord.Session.Commands = nil
+	childRecord.Session.CommandOutputs = nil
+	childRecord.Session.Digest = nil
+	childRecord.Session.Usage = []fullsessionv1.ModelUsage{{Model: "gemini-4-carbon", InputTokens: 500, OutputTokens: 20, CostMicroUSD: &subCost}}
+	childRecord.Session.CostMicroUSD = &subCost
+	childRecord, err = fullsessionv1.Freeze(childRecord)
+	if err != nil {
+		panic(err)
+	}
+	childRecordBytes, err := fullsessionv1.Marshal(childRecord)
+	if err != nil {
+		panic(err)
+	}
+	repository := "github.com/example/synthetic"
+	enrichmentBytes, err := sessionbackupv1.MarshalEnrichment(sessionbackupv1.Enrichment{
+		Repository: &repository, RepositoryLocalOnly: false,
+	})
+	if err != nil {
+		panic(err)
+	}
+	indexRowsFor := func(memberID, parentID, title string) []byte {
+		rows, err := sessionbackupv1.FreezeDatabaseRows(sessionbackupv1.DatabaseRows{
+			Database: "conversation_summaries",
+			Tables: []sessionbackupv1.DatabaseTable{{
+				Name:    "conversation_summaries",
+				Columns: []string{"conversation_id", "title", "parent_conversation_id"},
+				Rows: []sessionbackupv1.DatabaseRow{{
+					MemberID: memberID,
+					Values: []sessionbackupv1.DatabaseValue{
+						{Type: "text", Value: memberID},
+						{Type: "text", Value: title},
+						{Type: "text", Value: parentID},
+					},
+				}},
+			}},
+		})
+		if err != nil {
+			panic(err)
+		}
+		return rows
+	}
+	blobs := map[string][]byte{}
+	artifacts := []sessionbackupv1.Artifact{}
+	for _, member := range []struct {
+		id, parent, title string
+		record            fullsessionv1.Record
+		recordBytes       []byte
+	}{
+		{rootRecord.SessionID, "", "Antigravity contract fixture", rootRecord, rootRecordBytes},
+		{childMemberID, rootRecord.SessionID, "Research subagent", childRecord, childRecordBytes},
+	} {
+		prefix := "members/" + member.id
+		rowsName := prefix + "/raw/agy-index-row.json"
+		transcriptName := prefix + "/raw/agy-transcript.jsonl"
+		parsedName := prefix + "/processed/full-session-record.json"
+		enrichmentName := prefix + "/processed/enrichment.json"
+		blobs[rowsName] = indexRowsFor(member.id, member.parent, member.title)
+		blobs[transcriptName] = []byte("{\"step_index\":0,\"type\":\"USER_INPUT\",\"status\":\"DONE\",\"content\":\"synthetic prompt\"}\n")
+		blobs[parsedName] = member.recordBytes
+		blobs[enrichmentName] = enrichmentBytes
+		artifacts = append(artifacts,
+			artifact(rowsName, member.id, sessionbackupv1.ArtifactSourceAgy, sessionbackupv1.KindRawMetadataRows, sessionbackupv1.SourceKeyAgyIndexRow, "application/json"),
+			artifact(transcriptName, member.id, sessionbackupv1.ArtifactSourceAgy, sessionbackupv1.KindRawTranscript, sessionbackupv1.SourceKeyAgyTranscript, "application/x-ndjson"),
+			artifact(parsedName, member.id, sessionbackupv1.ArtifactSourceCoSlash, sessionbackupv1.KindParsedSessionRecord, member.record.RevisionID, "application/json"),
+			artifact(enrichmentName, member.id, sessionbackupv1.ArtifactSourceCoSlash, sessionbackupv1.KindSessionEnrichment, "session-overlay", "application/json"),
+		)
+	}
+	manifest, err := sessionbackupv1.Freeze(sessionbackupv1.Manifest{
+		RequiredVersions: []string{sessionbackupv1.ParsedRecordVersion, sessionbackupv1.DatabaseRowsVersion, sessionbackupv1.SchemaVersion},
+		Source:           sessionbackupv1.SourceIdentity{Kind: sessionbackupv1.SourceLocal, SourceID: rootRecord.SourceID, Agent: sessionbackupv1.ArtifactSourceAgy, SourceRevision: "agy-source-revision"},
+		Repository:       sessionbackupv1.RepositoryIdentity{Canonical: repository, VCS: sessionbackupv1.RepositoryVCSGit},
+		Producer:         sessionbackupv1.ProducerIdentity{Name: "coslash", Version: "fixture", ParserVersion: "fixture"},
+		Family:           sessionbackupv1.FamilyIdentity{FamilyID: rootRecord.SessionID, RootMemberID: rootRecord.SessionID},
+		Members: []sessionbackupv1.Member{
+			{MemberID: rootRecord.SessionID, SourceRevision: "agy-root-revision"},
+			{MemberID: childMemberID, ParentMemberID: rootRecord.SessionID, SourceRevision: "agy-child-revision"},
+		},
+		Artifacts: artifacts,
 	}, blobs)
 	if err != nil {
 		panic(err)

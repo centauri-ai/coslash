@@ -53,6 +53,7 @@ func TestSystemdUnitQuotesExecutableAndCarriesDataLocations(t *testing.T) {
 	env := map[string]string{
 		"COSLASH_HOME": "/home/dev/.coslash-dev/50% $off",
 		"PATH":         "/home/dev/.local/bin:/usr/bin",
+		"AGY_HOME":     "/home/dev/.agy",
 		"CODEX_HOME":   "/ignored",
 	}
 	unit, err := systemdUnit(`/home/dev/my "bin"/coslash`, func(name string) string { return env[name] })
@@ -64,6 +65,7 @@ func TestSystemdUnitQuotesExecutableAndCarriesDataLocations(t *testing.T) {
 		`ExecStart="/home/dev/my \"bin\"/coslash" --background`,
 		`Environment="COSLASH_HOME=/home/dev/.coslash-dev/50%% $$off"`,
 		`Environment="PATH=/home/dev/.local/bin:/usr/bin"`,
+		`Environment="AGY_HOME=/home/dev/.agy"`,
 		"Restart=always\n", "KillMode=process\n", "WantedBy=default.target\n",
 	} {
 		if !strings.Contains(text, want) {

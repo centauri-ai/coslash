@@ -86,6 +86,20 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	agy, err := fullsessionv1.Freeze(agyRecord())
+	if err != nil {
+		panic(err)
+	}
+	agyCanonical, err := fullsessionv1.Marshal(agy)
+	if err != nil {
+		panic(err)
+	}
+	unknownAgent := agy
+	unknownAgent.Agent = "unknown"
+	unknownAgentBytes, err := canonicalWithRevision(unknownAgent)
+	if err != nil {
+		panic(err)
+	}
 	inconsistentCost := grok
 	unattributed := *grok.Session.UnattributedTokens
 	unattributed.CostMicroUSD = new(int64)
@@ -186,6 +200,8 @@ func main() {
 		{"valid/codex.json", canonical, true, ""},
 		{"valid/skills.json", skillsCanonical, true, ""},
 		{"valid/grok.json", grokCanonical, true, ""},
+		{"valid/agy.json", agyCanonical, true, ""},
+		{"invalid/unknown-agent.json", unknownAgentBytes, false, "unrecognized agent"},
 		{"valid/pi.json", piBytes(nil), true, ""},
 		{"valid/pi-unavailable.json", piBytes(func(r *fullsessionv1.Record) {
 			r.Session.Usage, r.Session.UnattributedTokens, r.Session.CostMicroUSD = nil, nil, nil
@@ -330,6 +346,35 @@ func grokRecord() fullsessionv1.Record {
 			Usage:              []fullsessionv1.ModelUsage{},
 			UnattributedTokens: &fullsessionv1.UnattributedUsage{InputTokens: 12, OutputTokens: 3, CacheReadInputTokens: 4},
 			Subagents:          []fullsessionv1.Subagent{{ID: "grok-child", UnattributedTokens: &fullsessionv1.UnattributedUsage{InputTokens: 7, CostMicroUSD: &zero}, CostMicroUSD: &zero}},
+		},
+	}
+}
+
+func agyRecord() fullsessionv1.Record {
+	name, summary, status := "Antigravity contract fixture", "Preserves bare Gemini model usage and subagent lineage.", "inactive"
+	entrypoint, model, subModel := "agy", "gemini-4-carbon", "gemini-4-carbon"
+	firstPrompt := "Add agy support to the collector contracts."
+	duration, subDuration, subTurn := 15_000, 4_000, 1
+	contextTokens, contextWindow := 1_500, 1_048_576
+	cost, subCost := int64(4_050), int64(1_200)
+	output := "ok\n"
+	return fullsessionv1.Record{
+		SourceID: "local-fixture", Agent: "agy", SessionID: "agy-root",
+		Session: fullsessionv1.Session{
+			Name: &name, Summary: &summary, Status: &status, WorkingDirectory: "/workspace/coslash",
+			EditedFileCount: 0, DurationMs: &duration,
+			Usage:        []fullsessionv1.ModelUsage{{Model: "gemini-4-carbon", InputTokens: 1_000, OutputTokens: 200, CacheReadInputTokens: 500, CostMicroUSD: &cost}},
+			CostMicroUSD: &cost, UnpricedModels: []string{}, StartedAtMs: 1_800_000_000_000,
+			LastActivityAtMs: 1_800_000_015_000, Entrypoint: &entrypoint, Model: &model,
+			ContextTokens: &contextTokens, ContextWindow: &contextWindow, Turns: 2, ToolUses: 2,
+			FirstPrompt: &firstPrompt, Commands: []string{"go test ./..."}, CommandOutputs: []*string{&output},
+			Digest: []fullsessionv1.DigestEntry{{Turn: 1, Category: "first_prompt", Description: firstPrompt, TimeMs: 1_800_000_000_000}},
+			Subagents: []fullsessionv1.Subagent{{
+				ID: "agy-child", Name: "Research subagent", Model: &subModel, Status: "returned",
+				Task: "inspect contracts", Result: "all sites enumerated", DurationMs: &subDuration, SpawnedAtTurn: &subTurn,
+				ToolUses: 1, Commands: []fullsessionv1.SubagentCommand{{Label: "test", Command: "go test ./...", Output: &output}},
+				Usage: []fullsessionv1.ModelUsage{{Model: "gemini-4-carbon", InputTokens: 500, OutputTokens: 20, CostMicroUSD: &subCost}}, CostMicroUSD: &subCost,
+			}},
 		},
 	}
 }

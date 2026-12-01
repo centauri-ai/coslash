@@ -663,7 +663,7 @@ func (r *Runner) reconcileGrokSources(revisions map[string]string, failures map[
 func discoveredEntries(sessions []*session.Session, installID string, claudeRevisions, grokRevisions, piRevisions map[string]string, prCreation bool) []Entry {
 	found := make([]Entry, 0, len(sessions))
 	for _, item := range sessions {
-		if item == nil || (item.Agent != "codex" && item.Agent != "claude" && item.Agent != "opencode" && item.Agent != "cursor" && item.Agent != "grok" && item.Agent != "pi") ||
+		if item == nil || (item.Agent != "codex" && item.Agent != "claude" && item.Agent != "opencode" && item.Agent != "cursor" && item.Agent != "grok" && item.Agent != "pi" && item.Agent != vendors.AgentAgy) ||
 			item.ID == "" {
 			continue
 		}
@@ -718,6 +718,8 @@ func discoveredEntries(sessions []*session.Session, installID string, claudeRevi
 // agentLabel names a synced agent for fallback session titles.
 func agentLabel(agent string) string {
 	switch agent {
+	case vendors.AgentAgy:
+		return "Antigravity"
 	case "claude":
 		return "Claude"
 	case "cursor":

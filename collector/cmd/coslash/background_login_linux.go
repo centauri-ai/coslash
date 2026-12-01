@@ -291,7 +291,7 @@ func ownedSystemdUnit(existing []byte, executable, coslashHome string) bool {
 // the variables that change where Local or the agents keep their data.
 var systemdUnitEnvironment = []string{
 	"COSLASH_HOME", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "COSLASH_INSTALL_DIR",
-	"GROK_HOME", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "COSLASH_PI_SESSION_ROOTS",
+	"AGY_HOME", "GROK_HOME", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "COSLASH_PI_SESSION_ROOTS",
 }
 
 func systemdUnit(executable string, getenv func(string) string) ([]byte, error) {

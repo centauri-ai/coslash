@@ -221,10 +221,10 @@ func TestValidateRejectsOversizedRecord(t *testing.T) {
 }
 
 func TestRecordAgentAdmission(t *testing.T) {
-	for _, agent := range []string{"codex", "claude", "cursor", "opencode", "grok", "pi", "Grok", "unknown"} {
+	for _, agent := range []string{"codex", "claude", "cursor", "opencode", "grok", "pi", "agy", "Agy", "Grok", "unknown"} {
 		t.Run(agent, func(t *testing.T) {
 			_, err := Freeze(Record{SourceID: "local", Agent: agent, SessionID: "root", Session: Session{StartedAtMs: 1, LastActivityAtMs: 2}})
-			valid := agent == "codex" || agent == "claude" || agent == "cursor" || agent == "opencode" || agent == "grok" || agent == "pi"
+			valid := agent == "codex" || agent == "claude" || agent == "cursor" || agent == "opencode" || agent == "grok" || agent == "pi" || agent == "agy"
 			if (err == nil) != valid {
 				t.Fatalf("agent %q: error = %v, want valid=%v", agent, err, valid)
 			}
@@ -324,7 +324,7 @@ func TestUnattributedAccountingBoundariesAndClone(t *testing.T) {
 			t.Fatalf("accepted invalid accounting %s", replacement.new)
 		}
 	}
-	for _, agent := range []string{"codex", "claude", "cursor", "opencode", "pi"} {
+	for _, agent := range []string{"codex", "claude", "cursor", "opencode", "pi", "agy"} {
 		frozen.Agent = agent
 		if _, err := Freeze(frozen); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s accepted unattributed accounting: %v", agent, err)

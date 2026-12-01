@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/collector"
@@ -310,10 +311,14 @@ func collectSource(
 	health collector.SourceHealth,
 	includeVersion bool,
 ) Source {
+	root := health.Root
+	if health.Agent == vendors.AgentAgy && root == "" {
+		root = agyRoot(userHome)
+	}
 	source := Source{
 		Agent:        health.Agent,
 		Label:        sourceLabel(health.Agent),
-		Root:         displayPath(userHome, health.Root),
+		Root:         displayPath(userHome, root),
 		State:        SourceUnreadable,
 		Entries:      health.Entries,
 		Sessions:     health.Sessions,
@@ -391,6 +396,9 @@ func cursorIDEExecutable(home string) string {
 }
 
 func sourceLabel(agent string) string {
+	if agent == vendors.AgentAgy {
+		return "Antigravity"
+	}
 	if agent == "pi" {
 		return "Pi"
 	}
@@ -410,6 +418,16 @@ func sourceLabel(agent string) string {
 		return "Grok"
 	}
 	return agent
+}
+
+func agyRoot(home string) string {
+	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
+		return filepath.Clean(override)
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "antigravity-cli")
 }
 
 func probeStorage(home string) Storage {

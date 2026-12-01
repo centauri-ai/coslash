@@ -185,6 +185,9 @@ func Verify(manifestBytes []byte, open OpenArtifact) (Manifest, error) {
 			if manifest.Source.Agent == "cursor" && rows.Database != "cursor-"+artifact.SourceKey {
 				return Manifest{}, fmt.Errorf("%w: Cursor metadata provenance mismatch", ErrInvalid)
 			}
+			if manifest.Source.Agent == ArtifactSourceAgy && prohibitedAgyPath(rows.Database) {
+				return Manifest{}, fmt.Errorf("%w: prohibited agy database %q", ErrInvalid, rows.Database)
+			}
 		case KindSessionEnrichment:
 			if _, err := DecodeEnrichment(blob); err != nil {
 				return Manifest{}, err

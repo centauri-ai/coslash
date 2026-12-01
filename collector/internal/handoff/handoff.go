@@ -168,6 +168,8 @@ func environmentString(value string) string {
 
 func vendorLabel(agent string) string {
 	switch agent {
+	case "agy":
+		return "Antigravity"
 	case "claude":
 		return "Claude Code"
 	case "codex":
