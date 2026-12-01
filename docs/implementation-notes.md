@@ -75,7 +75,7 @@ Area rules are in [`collector/AGENTS.md`](../collector/AGENTS.md) and [`frontend
 - `cmd/coslash` is the only place that registers HTTP routes. Every route goes through `httpsec`.
 - Windows-only system calls stay in the `win*` and `windowsprivate` packages or in `_windows.go` files.
 - Plugin skills parse the output of the `coslash` CLI. A change to CLI output or flags is a contract change for the skills.
-- Every load, refresh, save, migration and delete of the Hub agent CLI credential runs under the lock in `collector/cmd/coslash/hub_auth_lock.go`. Hub revokes a token family when a refresh token is replayed. Browser approval polling stays outside the lock. A login saves only if no later login or logout advanced the lock file's revision. `coslash hub auth status --json` and its exit codes are a CLI contract ([`docs/agents.md`](agents.md)).
+- Every load, refresh, save, migration and delete of the Hub agent CLI credential runs under the lock in `collector/cmd/coslash/hub_auth_lock.go`. Hub revokes a token family when a refresh token is replayed. Browser approval polling stays outside the lock. A login saves only if no later login or logout advanced the lock file's revision. `coslash hub auth status --json` and its exit codes are a CLI contract ([`docs/hub-cli.md`](hub-cli.md)).
 
 ## Intentional compromises
 
