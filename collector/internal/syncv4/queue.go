@@ -31,7 +31,8 @@ const (
 type Entry struct {
 	LocationCWD string `json:"locationCwd,omitempty"`
 
-	ListedLocationVersion int64 `json:"listedLocationVersion,omitempty"`
+	ListedLocationVersion    int64 `json:"listedLocationVersion,omitempty"`
+	AttemptedLocationVersion int64 `json:"attemptedLocationVersion,omitempty"`
 
 	Key                  string                          `json:"key"`
 	Selection            sessionbackupproducer.Selection `json:"selection"`
@@ -112,6 +113,7 @@ type state struct {
 	CatchUpFrozenVersion int64              `json:"catchUpFrozenVersion,omitempty"`
 	LiveOnlyPlanVersion  int64              `json:"liveOnlyPlanVersion,omitempty"`
 	NextCheckInSeconds   int                `json:"nextCheckInSeconds,omitempty"`
+	IdleListRetryUntil   time.Time          `json:"idleListRetryUntil,omitempty"`
 	LastCheckInAtMs      int64              `json:"lastCheckInAtMs,omitempty"`
 	LastCheckInResult    string             `json:"lastCheckInResult,omitempty"`
 	LastHubFailure       *HubContactFailure `json:"lastHubFailure,omitempty"`
@@ -166,7 +168,8 @@ type Queue struct {
 	// held names started commands that are still waiting on work, such as a
 	// retry waiting on its session's upload. It lives in memory only, so a
 	// restart reports them as execution_interrupted.
-	held map[string]bool
+	held                    map[string]bool
+	deferredLocationListing bool
 }
 
 func Open(root string) (*Queue, error) {
@@ -295,6 +298,7 @@ func (q *Queue) Rebind(binding string) error {
 			entry.SyncedActivity, entry.SyncedSourceRevision = 0, ""
 			entry.BundleID, entry.ContentSHA256, entry.UploadID, entry.SessionID, entry.RevisionID, entry.FailureCode = "", "", "", "", "", ""
 			entry.ListedLocationVersion = 0
+			entry.AttemptedLocationVersion = 0
 			entry.Listed, entry.ListRejected, entry.ServerLeftOut = false, false, false
 			entry.Manifest, entry.Attempt = nil, 0
 			entry.Frozen, entry.LastSentAt = nil, 0
@@ -302,6 +306,8 @@ func (q *Queue) Rebind(binding string) error {
 			entry.BackoffAttempt, entry.RetryAt = 0, time.Time{}
 		}
 		q.state.ConfigVersion, q.state.PolicyKnown, q.state.PolicyBlocked = 0, false, false
+		q.state.IdleListRetryUntil = time.Time{}
+		q.deferredLocationListing = false
 		q.state.LastCheckInAtMs, q.state.LastCheckInResult, q.state.LastHubFailure = 0, "", nil
 		q.state.Config = hubclient.V4Config{}
 		q.state.PlanStartedAt, q.state.Phase = 0, ""
@@ -469,6 +475,7 @@ func (q *Queue) ApplyPolicyAt(result hubclient.V4CheckIn, now time.Time) error {
 		q.state.Config = result.Config
 		q.state.PolicyKnown = true
 		q.state.PolicyBlocked = false
+		q.state.IdleListRetryUntil = time.Time{}
 		if result.Config.ImportPlan != nil {
 			q.state.ScaleVersion = 1
 			if oldPlan == nil || oldPlan.Version != result.Config.ImportPlan.Version || q.state.PlanStartedAt == 0 {
@@ -688,6 +695,7 @@ func (q *Queue) RetrySession(serverID string) (bool, error) {
 			continue
 		}
 		prior := *entry
+		priorHold := q.state.IdleListRetryUntil
 		priorDiscards := slices.Clone(q.state.DiscardBundles)
 		if entry.SourceBlocked {
 			if entry.Frozen != nil {
@@ -699,8 +707,10 @@ func (q *Queue) RetrySession(serverID string) (bool, error) {
 			entry.Priority = true
 			entry.FailureCode, entry.LoggedFailure = "", ""
 			entry.BackoffAttempt, entry.RetryAt = 0, time.Time{}
+			q.state.IdleListRetryUntil = time.Time{}
 			if err := q.save(); err != nil {
 				*entry = prior
+				q.state.IdleListRetryUntil = priorHold
 				q.state.DiscardBundles = priorDiscards
 				return false, err
 			}
@@ -719,8 +729,10 @@ func (q *Queue) RetrySession(serverID string) (bool, error) {
 		entry.Frozen = nil
 		entry.Attempt++
 		entry.BackoffAttempt, entry.RetryAt = 0, time.Time{}
+		q.state.IdleListRetryUntil = time.Time{}
 		if err := q.save(); err != nil {
 			*entry = prior
+			q.state.IdleListRetryUntil = priorHold
 			q.state.DiscardBundles = priorDiscards
 			return false, err
 		}
@@ -986,6 +998,7 @@ func (q *Queue) merge(found []Entry, now time.Time, plan *hubclient.V4ImportPlan
 				entry.Listed = false
 			}
 			if item.Activity > entry.Activity || sourceChanged {
+				q.state.IdleListRetryUntil = time.Time{}
 				if item.ContentBytes <= 0 {
 					entry.ContentBytes = 0
 				}
@@ -1019,6 +1032,9 @@ func (q *Queue) merge(found []Entry, now time.Time, plan *hubclient.V4ImportPlan
 			}
 			if q.planChangeIsEligible(item, now, changePlan, activeSince, false) {
 				item.ChangedPlanVersion = changePlan.Version
+			}
+			if !item.Listed && (changePlan == nil || q.state.PlanStartedAt <= 0 || q.inPlanScopeLocked(item, *changePlan, time.UnixMilli(q.state.PlanStartedAt))) {
+				q.state.IdleListRetryUntil = time.Time{}
 			}
 			index[item.Key] = len(q.state.Entries)
 			q.state.Entries = append(q.state.Entries, item)
@@ -1099,6 +1115,7 @@ func (q *Queue) update(entry Entry, line *LogLine) error {
 			}
 			entry.LocationCWD = stored.LocationCWD
 			entry.ListedLocationVersion = stored.ListedLocationVersion
+			entry.AttemptedLocationVersion = stored.AttemptedLocationVersion
 			priorEntry := q.state.Entries[i]
 			priorDiscards := slices.Clone(q.state.DiscardBundles)
 			priorLog, priorLogSeq := slices.Clone(q.state.Log), q.state.LogSeq
@@ -1274,6 +1291,69 @@ func (q *Queue) NextCheckInDelay() time.Duration {
 	seconds := q.state.NextCheckInSeconds
 	q.mu.Unlock()
 	return BaseCheckInCadence(seconds)
+}
+
+func (q *Queue) IdleListingHeld(now time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return !q.state.IdleListRetryUntil.IsZero() && now.Before(q.state.IdleListRetryUntil)
+}
+
+func (q *Queue) HoldIdleListing(until time.Time) error {
+	if until.IsZero() {
+		return nil
+	}
+	until = until.UTC()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !until.After(q.state.IdleListRetryUntil) {
+		return nil
+	}
+	prior := q.state.IdleListRetryUntil
+	q.state.IdleListRetryUntil = until
+	if err := q.save(); err != nil {
+		q.state.IdleListRetryUntil = prior
+		return err
+	}
+	return nil
+}
+
+func (q *Queue) ClearIdleListingHold() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.state.IdleListRetryUntil.IsZero() {
+		return nil
+	}
+	prior := q.state.IdleListRetryUntil
+	q.state.IdleListRetryUntil = time.Time{}
+	if err := q.save(); err != nil {
+		q.state.IdleListRetryUntil = prior
+		return err
+	}
+	return nil
+}
+
+func (q *Queue) SetDeferredLocationListing(deferred bool) {
+	q.mu.Lock()
+	q.deferredLocationListing = deferred
+	q.mu.Unlock()
+}
+
+func (q *Queue) hasHeldIdleListingLocked() bool {
+	if q.deferredLocationListing {
+		return true
+	}
+	plan := q.state.Config.ImportPlan
+	if plan == nil {
+		return false
+	}
+	for _, entry := range q.plannedEntriesLocked(*plan) {
+		if entry.Listed || entry.Excluded || entry.SourceBlocked || entry.ListRejected || entry.FailureCode == "session_deleted" {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func (q *Queue) PlanStartedAt() time.Time {

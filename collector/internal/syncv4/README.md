@@ -122,7 +122,10 @@ further metadata in groups of about 50. Warm start selects in-window sessions
 within its time budget, one completed session at a time. The first selection is
 at most 25 MiB. Local lists remaining metadata in batches of at most 50 before
 transferring window content, with non-Cursor sources first and newest first
-within that ordering; history content transfers newest first. Cursor source
+within that ordering; history content transfers newest first. When a
+`list-batch` 207 response carries `Retry-After`, Local waits at least that long
+(capped at 15 minutes) before the next idle listing, while any local session
+change bypasses the hold immediately. Cursor source
 preparation has a bounded attempt and retries with backoff after a timeout. A
 `prioritize` command moves a
 listed session to the front, including a history session while history is

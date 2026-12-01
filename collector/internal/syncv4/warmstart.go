@@ -13,6 +13,20 @@ const initialBytesPerSecond = 20_000_000 / 8
 const firstWarmMaxBytes = 25 << 20
 const plannedContentBudget = 2 * time.Minute
 const sourcePreparationBudget = 15 * time.Second
+const maxIdleListRetryAfter = 15 * time.Minute
+
+func listBatchRetryAfter(results []hubclient.V4ListResult) time.Duration {
+	var retryAfter time.Duration
+	for _, item := range results {
+		if item.RetryAfter <= 0 {
+			continue
+		}
+		if clamped := min(item.RetryAfter, maxIdleListRetryAfter); clamped > retryAfter {
+			retryAfter = clamped
+		}
+	}
+	return retryAfter
+}
 
 func (r *Runner) withTimeout(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
 	if r.timeout != nil {
@@ -300,6 +314,23 @@ func (r *Runner) listAll(ctx context.Context, plan hubclient.V4ImportPlan) error
 		return errors.New("v4 listing transport unavailable")
 	}
 	entries := r.Queue.PlannedEntries(plan, r.now())
+	hasUnlisted, bypassHold := false, false
+	for _, entry := range entries {
+		if entry.Listed || entry.Excluded || entry.SourceBlocked || entry.ListRejected || entry.FailureCode == "session_deleted" {
+			continue
+		}
+		hasUnlisted = true
+		if pending(entry) && entry.ParkedVersion == "" || entry.Priority {
+			bypassHold = true
+		}
+	}
+	if !hasUnlisted {
+		return nil
+	}
+	if !bypassHold && r.Queue.IdleListingHeld(r.now()) {
+		return nil
+	}
+	var retryAfter time.Duration
 	batch := make([]hubclient.V4ListItem, 0, 50)
 	flush := func() error {
 		if len(batch) == 0 {
@@ -345,6 +376,9 @@ func (r *Runner) listAll(ctx context.Context, plan hubclient.V4ImportPlan) error
 		if len(expected) != 0 {
 			return errors.New("v4 listing omitted item identity")
 		}
+		if d := listBatchRetryAfter(results); d > retryAfter {
+			retryAfter = d
+		}
 		batch = batch[:0]
 		return r.Queue.MarkListedAt(results, r.now())
 	}
@@ -360,7 +394,13 @@ func (r *Runner) listAll(ctx context.Context, plan hubclient.V4ImportPlan) error
 			}
 		}
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	if retryAfter > 0 {
+		return r.Queue.HoldIdleListing(r.now().Add(retryAfter))
+	}
+	return r.Queue.ClearIdleListingHold()
 }
 
 func (r *Runner) syncPlannedContent(ctx context.Context, plan hubclient.V4ImportPlan) error {
