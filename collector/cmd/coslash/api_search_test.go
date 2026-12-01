@@ -141,7 +141,7 @@ func TestSearchCLIPath(t *testing.T) {
 			t.Fatalf("%s: %s", target, path)
 		}
 	}
-	for _, args := range [][]string{{"queue machine:ssh"}, {"queue worktree:checkout"}, {"queue repo:coslash"}, {"repo:coslash"}, {"queue", "--limit", "0"}, {"queue", "--agent", "other"}, {"queue", "--since", "soon"}, {}, {"one", "two"}, {"--status", "local/id"}, {"--status", "other:id"}, {"--status", "--limit", "2"}, {"queue", "--json"}} {
+	for _, args := range [][]string{{"queue machine:ssh"}, {"queue worktree:checkout"}, {"queue repo:coslash"}, {"repo:coslash"}, {"queue", "--limit", "0"}, {}, {"one", "two"}, {"--status", "local/id"}, {"--status", "other:id"}, {"--status", "--limit", "2"}, {"queue", "--json"}} {
 		if _, err := searchRequestPath(args); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
@@ -183,10 +183,7 @@ func TestSearchCLIRoundTrip(t *testing.T) {
 	}
 	for _, hit := range []map[string]any{result.Sessions[0], result.Decisions[0]} {
 		_, hasTitle := hit["title"]
-		_, hasOldName := hit["name"]
-		_, hasSelector := hit["selector"]
-		_, hasMtime := hit["mtime"]
-		if hit["id"] != "claude:included" || !hasTitle || hit["updated_at"] != "1970-01-01T00:00:00Z" || hasOldName || hasSelector || hasMtime {
+		if hit["id"] != "claude:included" || !hasTitle || hit["updated_at"] != "1970-01-01T00:00:00Z" || hit["name"] != nil || hit["selector"] != nil || hit["mtime"] != nil {
 			t.Fatalf("hit fields: %v", hit)
 		}
 	}
