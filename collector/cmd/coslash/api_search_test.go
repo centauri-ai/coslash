@@ -118,24 +118,30 @@ func TestSearchPassSkipsFailedSessionAndStaysReady(t *testing.T) {
 }
 
 func TestSearchCLIPath(t *testing.T) {
-	path, err := searchRequestPath([]string{"why queue repo:coslash agent:claude since:2026-01-01", "--limit", "3", "--json"})
+	path, err := searchRequestPath([]string{"why queue", "--repo", "coslash", "--agent", "claude", "--since", "2026-01-01", "--limit", "3"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	parsed, _ := url.Parse(path)
 	q := parsed.Query()
-	if q.Get("repo") != "coslash" || q.Get("agent") != "claude" || q.Get("limit") != "3" || q.Get("since") == "" {
+	if q.Get("q") != "why queue" || q.Get("repo") != "coslash" || q.Get("agent") != "claude" || q.Get("limit") != "3" || q.Get("since") != "1767225600000" {
 		t.Fatalf("filters: %s", path)
 	}
-	path, err = searchRequestPath([]string{"--status", "local/claude/session", "--json"})
-	if err != nil {
-		t.Fatal(err)
+	path, _ = searchRequestPath([]string{"queue"})
+	if parsed, _ = url.Parse(path); parsed.Query().Get("limit") != "20" || parsed.Query().Has("repo") {
+		t.Fatalf("defaults: %s", path)
 	}
-	parsed, _ = url.Parse(path)
-	if parsed.Path != "/api/search/status" || parsed.Query().Get("session") != "session" {
-		t.Fatal(path)
+	for _, target := range []string{"local/claude/session", "claude:session"} {
+		path, err = searchRequestPath([]string{"--status", target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, _ = url.Parse(path)
+		if q := parsed.Query(); parsed.Path != "/api/search/status" || q.Get("source") != "local" || q.Get("agent") != "claude" || q.Get("session") != "session" {
+			t.Fatalf("%s: %s", target, path)
+		}
 	}
-	for _, args := range [][]string{{"queue machine:ssh", "--json"}, {"queue worktree:checkout", "--json"}, {"repo:coslash", "--json"}, {"queue", "--limit", "0", "--json"}, {"--status", "local/id", "--json"}, {"--status", "--limit", "2", "--json"}} {
+	for _, args := range [][]string{{"queue machine:ssh"}, {"queue worktree:checkout"}, {"queue repo:coslash"}, {"repo:coslash"}, {"queue", "--limit", "0"}, {"queue", "--agent", "other"}, {"queue", "--since", "soon"}, {}, {"one", "two"}, {"--status", "local/id"}, {"--status", "other:id"}, {"--status", "--limit", "2"}, {"queue", "--json"}} {
 		if _, err := searchRequestPath(args); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
@@ -162,18 +168,33 @@ func TestSearchCLIRoundTrip(t *testing.T) {
 	writeTestRuntime(t, server.URL, "search-test-token")
 	var output bytes.Buffer
 	// "excluded" wins the tie, so the repository filter must apply before the limit.
-	if err := runSearch(&output, []string{"why merge queue repo:included", "--limit", "1", "--json"}); err != nil {
+	if err := runSearch(&output, []string{"why merge queue", "--repo", "included", "--limit", "1"}); err != nil {
 		t.Fatal(err)
 	}
-	var result searchpkg.Response
+	var result struct {
+		Decisions []map[string]any `json:"decisions"`
+		Sessions  []map[string]any `json:"sessions"`
+	}
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Sessions) != 1 || result.Sessions[0].SessionID != "included" || len(result.Decisions) != 1 || result.Decisions[0].Selector != "claude:included" || result.Decisions[0].Cited || len(result.Decisions[0].Turns) != 0 {
+	if len(result.Sessions) != 1 || result.Sessions[0]["sessionId"] != "included" || len(result.Decisions) != 1 {
 		t.Fatalf("%s", output.String())
 	}
+	for _, hit := range []map[string]any{result.Sessions[0], result.Decisions[0]} {
+		_, hasTitle := hit["title"]
+		_, hasOldName := hit["name"]
+		_, hasSelector := hit["selector"]
+		_, hasMtime := hit["mtime"]
+		if hit["id"] != "claude:included" || !hasTitle || hit["updated_at"] != "1970-01-01T00:00:00Z" || hasOldName || hasSelector || hasMtime {
+			t.Fatalf("hit fields: %v", hit)
+		}
+	}
+	if result.Decisions[0]["cited"] != false || len(result.Decisions[0]["turns"].([]any)) != 0 {
+		t.Fatalf("decision citation: %v", result.Decisions[0])
+	}
 	output.Reset()
-	if err := runSearch(&output, []string{"--status", "local/claude/included", "--json"}); err != nil {
+	if err := runSearch(&output, []string{"--status", "claude:included"}); err != nil {
 		t.Fatal(err)
 	}
 	var status searchpkg.Status
@@ -185,7 +206,7 @@ func TestSearchCLIRoundTrip(t *testing.T) {
 	}
 	index.SetState("building", 2)
 	output.Reset()
-	if err := runSearch(&output, []string{"merge queue", "--json"}); err == nil || !strings.Contains(err.Error(), "building") || output.Len() != 0 {
+	if err := runSearch(&output, []string{"merge queue"}); err == nil || !strings.Contains(err.Error(), "building") || output.Len() != 0 {
 		t.Fatalf("building: output %q, err %v", output.String(), err)
 	}
 }

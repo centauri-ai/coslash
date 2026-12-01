@@ -294,7 +294,7 @@ func TestRunSessionsFiltersUIFieldsAndPrintsJSON(t *testing.T) {
 	writeTestRuntime(t, server.URL, "secret")
 
 	var stdout, stderr bytes.Buffer
-	if code := runCLI(&stdout, &stderr, []string{"sessions", "AUTH"}); code != 0 {
+	if code := runCLI(&stdout, &stderr, []string{"sessions", "--repo", "centauri/coslash"}); code != 0 {
 		t.Fatalf("code = %d, stderr = %s", code, stderr.String())
 	}
 	sessions := decodeCLISessionItems(t, stdout.Bytes())
@@ -309,48 +309,9 @@ func TestRunSessionsFiltersUIFieldsAndPrintsJSON(t *testing.T) {
 	}
 }
 
-func TestRunSessionsLooksUpExactIDWithoutListing(t *testing.T) {
-	var requests []string
+func TestRunSessionsFiltersBeforeLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.URL.RawQuery)
-		if !r.URL.Query().Has("id") {
-			io.WriteString(w, `[{"agent":"codex","id":"listed","name":"Remote collection duplication"}]`)
-			return
-		}
-		agent := r.URL.Query().Get("agent")
-		if agent == "" {
-			agent = "claude"
-		}
-		io.WriteString(w, `[{"agent":"`+agent+`","id":"abc-123","name":"Exact"}]`)
-	}))
-	defer server.Close()
-	writeTestRuntime(t, server.URL, "secret")
-
-	for _, test := range []struct {
-		query    string
-		requests []string
-		id       string
-	}{
-		{query: "claude:abc-123", requests: []string{"agent=claude&id=abc-123"}, id: "claude:abc-123"},
-		{query: "abc-123", requests: []string{"agent=&id=abc-123"}, id: "claude:abc-123"},
-		{query: "cursor:abc-123", requests: []string{"agent=cursor&id=abc-123"}, id: "cursor:abc-123"},
-		{query: "Remote collection", requests: []string{""}, id: "codex:listed"},
-	} {
-		requests = nil
-		var stdout, stderr bytes.Buffer
-		if code := runCLI(&stdout, &stderr, []string{"sessions", test.query}); code != 0 {
-			t.Fatalf("%q: code = %d, stderr = %s", test.query, code, stderr.String())
-		}
-		sessions := decodeCLISessionItems(t, stdout.Bytes())
-		if len(sessions) != 1 || sessions[0]["id"] != test.id || !slices.Equal(requests, test.requests) {
-			t.Fatalf("%q: sessions = %#v, requests = %q", test.query, sessions, requests)
-		}
-	}
-}
-
-func TestRunSessionsFiltersAgentBeforeLimit(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `[{"agent":"claude","id":"other","branch":"feature/codex","mtime":400},{"agent":"codex","id":"older","mtime":100},{"agent":"codex","id":"newest","mtime":300},{"agent":"cursor","id":"cursor","mtime":500},{"agent":"opencode","id":"open","mtime":200},{"agent":"agy","id":"agy-session","mtime":600}]`)
+		io.WriteString(w, `[{"agent":"claude","id":"other","repo":"team/api","branch":"feature/codex","mtime":400},{"agent":"codex","id":"older","repo":"team/api","mtime":100},{"agent":"codex","id":"newest","repo":"team/web","mtime":300},{"agent":"cursor","id":"cursor","mtime":500},{"agent":"opencode","id":"open","mtime":200},{"agent":"agy","id":"agy-session","mtime":600}]`)
 	}))
 	defer server.Close()
 	writeTestRuntime(t, server.URL, "secret")
@@ -366,11 +327,26 @@ func TestRunSessionsFiltersAgentBeforeLimit(t *testing.T) {
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runCLI(&stdout, &stderr, []string{"sessions", "codex", "--agent", "claude", "--limit", "1"}); code != 0 {
-		t.Fatalf("combined query: code=%d stderr=%s", code, stderr.String())
-	}
-	if !strings.Contains(stdout.String(), `"id":"claude:other"`) {
-		t.Fatalf("combined query: %s", stdout.String())
+	for _, test := range []struct {
+		args []string
+		want []any
+	}{
+		{[]string{"--repo", "team/api"}, []any{"claude:other", "codex:older"}},
+		{[]string{"--repo", "team"}, nil},
+		{[]string{"--agent", "codex", "--since", "200"}, []any{"codex:newest"}},
+		{[]string{"--repo", "team/api", "--since", "1970-01-01", "--limit", "1"}, []any{"claude:other"}},
+	} {
+		stdout.Reset()
+		if code := runCLI(&stdout, &stderr, append([]string{"sessions"}, test.args...)); code != 0 {
+			t.Fatalf("%q: code=%d stderr=%s", test.args, code, stderr.String())
+		}
+		var got []any
+		for _, item := range decodeCLISessionItems(t, stdout.Bytes()) {
+			got = append(got, item["id"])
+		}
+		if !slices.Equal(got, test.want) {
+			t.Fatalf("%q: sessions = %v, want %v", test.args, got, test.want)
+		}
 	}
 	stdout.Reset()
 	if code := runCLI(&stdout, &stderr, []string{"sessions"}); code != 0 {
@@ -383,7 +359,7 @@ func TestRunSessionsFiltersAgentBeforeLimit(t *testing.T) {
 	if !slices.Equal(order, []any{"agy:agy-session", "cursor:cursor", "claude:other", "codex:newest", "opencode:open", "codex:older"}) {
 		t.Fatalf("sessions are not newest first: %v", order)
 	}
-	for _, args := range [][]string{{"--agent", "other"}, {"--agent"}, {"--limit", "0"}, {"--limit", "abc"}, {"--limit"}, {"--recent", "1"}, {"--json"}} {
+	for _, args := range [][]string{{"--agent", "other"}, {"--agent"}, {"--limit", "0"}, {"--limit", "abc"}, {"--limit"}, {"--recent", "1"}, {"--json"}, {"codex"}, {"--repo", ""}, {"--since", "yesterday"}} {
 		stdout.Reset()
 		stderr.Reset()
 		if code := runCLI(&stdout, &stderr, append([]string{"sessions"}, args...)); code != 1 || stdout.Len() != 0 {
@@ -481,24 +457,6 @@ func TestHandleExactSessionReturnsOneOrNone(t *testing.T) {
 		var sessions []session.Session
 		if err := json.Unmarshal(recorder.Body.Bytes(), &sessions); err != nil || len(sessions) != want {
 			t.Fatalf("%s: status = %d, body = %s", query, recorder.Code, recorder.Body.String())
-		}
-	}
-}
-
-func TestSessionMatchesOnlyUISearchFields(t *testing.T) {
-	name, repo, branch := "Auth work", "centauri/coslash", "feature/login"
-	value := session.Session{
-		Agent: "codex", Name: &name, Repository: &repo, Branch: &branch,
-		WorkingDirectory: "/private/workspace",
-	}
-	for _, query := range []string{"auth", "CENTAURI", "LOGIN", "CODEX"} {
-		if !sessionMatches(value, query) {
-			t.Fatalf("query %q did not match", query)
-		}
-	}
-	for _, query := range []string{"/private/workspace"} {
-		if sessionMatches(value, query) {
-			t.Fatalf("query %q matched a private field", query)
 		}
 	}
 }

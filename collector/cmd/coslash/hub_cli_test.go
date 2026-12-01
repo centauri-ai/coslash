@@ -94,7 +94,7 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 				case "coslash_search_sessions", "coslash_list_sessions":
 					want := map[string]any{"query": "retry backoff", "limit": 5.0, "space": "me"}
 					if request.Params.Name == "coslash_list_sessions" {
-						want = map[string]any{"q": "auth", "agent": "codex", "limit": 3.0}
+						want = map[string]any{"agent": "codex", "repo": "team/api", "limit": 3.0}
 					}
 					var args map[string]any
 					if json.Unmarshal(request.Params.Arguments, &args) != nil || !reflect.DeepEqual(args, want) {
@@ -156,7 +156,7 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 	for _, args := range [][]string{
 		{"tools"},
 		{"search", "retry", "--limit", "5", "backoff", "--space", "me"},
-		{"sessions", "auth", "--agent", "codex", "--limit", "3"},
+		{"sessions", "--agent", "codex", "--repo", "team/api", "--limit", "3"},
 		{"handoff", "ses_1", "--space", "org:team"},
 		{"call", "coslash_delete_sessions", `{"session_ids":["synthetic-session"]}`},
 	} {
@@ -301,7 +301,7 @@ func TestHubLoginScopesDefaultAndValidation(t *testing.T) {
 	}
 	cli := &hubAgentCLI{}
 	for _, args := range [][]string{
-		{"search"}, {"search", "x", "--agent", "codex"}, {"sessions", "--limit", "0"}, {"sessions", "--space"},
+		{"search"}, {"search", "x", "--agent", "codex"}, {"search", "x", "--repo", "team/api"}, {"sessions", "auth"}, {"sessions", "--limit", "0"}, {"sessions", "--space"},
 		{"handoff"}, {"handoff", "a", "b"}, {"tools", "--json"}, {"call", "coslash_get_action", "--json", "{}"},
 	} {
 		if err := cli.run(context.Background(), args); err == nil {

@@ -68,10 +68,11 @@ agents. It requests `hub:read` by default. Repeat
 `--scope SCOPE` to request additional access, for example
 `coslash hub login --scope hub:write --scope hub:share`; review the requested
 scopes in Hub before the CLI stores its separate Hub credential. The Hub
-commands mirror the local ones: `coslash hub sessions [query] [--agent A]
-[--limit N] [--space S]` lists sessions, `coslash hub handoff <id> [--space S]`
-prints a handoff, and `coslash hub search <query> [--limit N] [--space S]`
-searches session text. `--space` defaults to your own sessions. `coslash hub
+commands mirror the local ones: `coslash hub sessions [--agent A] [--repo R]
+[--limit N] [--space S]` lists sessions without search text, `coslash hub search
+<text> [--limit N] [--space S]` searches session content (Hub search does not
+filter by agent or repo yet), and `coslash hub handoff <id> [--space S]` prints a
+handoff. `--space` defaults to your own sessions. `coslash hub
 tools` prints every tool schema, and `coslash hub call <tool> '<json>'` calls any
 tool; all of these print JSON except `handoff`. On macOS, the CLI stores its encryption key in Keychain and the encrypted
 credential in a private `0600` file under `$COSLASH_HOME/hub-credentials`.
@@ -115,7 +116,7 @@ the intended account can read the expected sessions.
 
 ## Command reference
 
-Run `coslash --help` for the full command list. These commands support local session workflows.
+Run `coslash --help` for the full command list. These commands support local session workflows. `sessions` lists and `search` finds; both take the same filters: `--agent`, `--repo owner/name` (exact), `--since YYYY-MM-DD` or epoch milliseconds, and `--limit N` (default 20).
 
 A session `<id>` is the `id` that `coslash sessions` prints, `<agent>:<session>`, for example `claude:3f2a…`. Local needs the agent prefix because session IDs are unique only within one agent's storage. A bare session ID works when exactly one agent has it. `handoff`, `send`, and `review` use the calling agent's own session when you omit the `<id>`; Claude Code and Codex expose it through `CLAUDE_CODE_SESSION_ID` and `CODEX_SESSION_ID`.
 
@@ -123,9 +124,9 @@ A session `<id>` is the `id` that `coslash sessions` prints, `<agent>:<session>`
 | --- | --- |
 | `coslash` | Start the server and open the app. |
 | `coslash ui-url` | Print the authenticated web UI URL of the running app, also after `--background` or `--no-open` startup. Use the same `COSLASH_HOME` as the running app. |
-| `coslash search <query> [--limit N] --json` | Ranked Local content and decision search; default limit 10. Supports `repo:`, exact `agent:`, and `since:` (YYYY-MM-DD or epoch milliseconds). Browser-only prefixes are rejected. |
-| `coslash search --status [sourceId/agent/sessionId] --json` | Index readiness and optional session coverage (`full`, `partial`, `record`, or `absent`). |
-| `coslash sessions [query] [--agent A] [--limit N]` | Print `{"items": [...]}`, newest first, 20 by default, with `id`, `title`, `agent`, `status`, `repo`, `branch`, and `updated_at`. The query filters by title, repository, branch, or agent. An exact session `<id>` returns only that session. |
+| `coslash search <text> [--agent A] [--repo R] [--since DATE] [--limit N]` | Find sessions and decisions by content: ranked search over the local search index, covering local and SSH sessions. Prints `{decisions, sessions, truncated, indexed}`. Hits use the `sessions` field names (`title`, `updated_at`, and `id` on local hits) plus `sourceId`, `agent`, and `sessionId`. Filters go in flags; `repo:`-style prefixes in the text are rejected. |
+| `coslash search --status [<id> \| sourceId/agent/sessionId]` | Index readiness and optional session coverage (`full`, `partial`, `record`, or `absent`). |
+| `coslash sessions [--agent A] [--repo R] [--since DATE] [--limit N]` | List local sessions without search text or the search index. Prints `{"items": [...]}`, newest first, with `id`, `title`, `agent`, `status`, `repo`, `branch`, and `updated_at`. |
 | `coslash handoff [<id>]` | Print the handoff Markdown of a session. |
 | `coslash send [<id>] --to claude\|codex\|opencode\|cursor\|pi\|grok [--access read-only\|workspace-write] [--] [message]` | Start the target agent in the working directory of the session, with the handoff. Linux supports Claude/Codex with an explicit task, defaults to read-only, and prints the result; `--access workspace-write` permits edits within the source directory. On macOS and Windows, sends open the configured terminal with an optional first task. For Cursor, coSlash copies both to the clipboard. Paste them into the new Cursor CLI session. |
 | `coslash review [<id>] --with claude\|codex\|opencode\|cursor\|pi\|grok` | Start a review of a local session with an installed agent. |
