@@ -282,6 +282,8 @@ func parseExactSessionIdentity(w http.ResponseWriter, r *http.Request) (exactSes
 	return identity, true
 }
 
+// localAgents are launch targets. Session sources also include agy, which is
+// read-only in v1 (validSessionAgent).
 var localAgents = []string{
 	vendors.AgentClaude,
 	vendors.AgentCodex,
@@ -289,7 +291,6 @@ var localAgents = []string{
 	vendors.AgentCursor,
 	vendors.AgentPi,
 	vendors.AgentGrok,
-	vendors.AgentAgy,
 }
 
 func validAgent(agent string) bool {
