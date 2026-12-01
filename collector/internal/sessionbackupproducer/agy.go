@@ -11,12 +11,9 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,18 +22,29 @@ import (
 	fullsessionv1 "github.com/centauri-ai/coslash/collector/fullsession/v1"
 	"github.com/centauri-ai/coslash/collector/internal/collector"
 	"github.com/centauri-ai/coslash/collector/internal/fullsessionrecord"
-	"github.com/centauri-ai/coslash/collector/internal/inventory"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	sessionbackupv1 "github.com/centauri-ai/coslash/collector/sessionbackup/v1"
 	_ "modernc.org/sqlite"
 )
 
-const (
-	agentAgy               = "agy"
-	artifactSourceAgy      = "agy"
-	agySourceKeyIndexRow   = "agy-index-row"
-	agySourceKeyTranscript = "agy-transcript"
-)
+var agyBackupIndexColumns = []string{
+	"conversation_id",
+	"title",
+	"preview",
+	"status",
+	"parent_conversation_id",
+	"agent_name",
+	"battle_id",
+	"winning_conversation_id",
+	"workspace_uris",
+	"not_fully_idle",
+	"killed",
+	"nesting_depth",
+	"step_count",
+	"last_modified_time",
+	"created_at",
+}
 
 type agyRawMember struct {
 	id             string
@@ -58,18 +66,18 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 	if handle.Source != vendors.LocalReadSource {
 		return nil, captureFailure(sessionbackupv1.ProblemUnsupported, "", false)
 	}
-	frozenFamily, err := freezeAgyFamily(ctx, staging, inventory.AgyRoot(handle.Home), selection.SessionID, manager.afterRawCopy)
+	frozenFamily, err := freezeAgyFamily(ctx, staging, agy.RootForHome(handle.Home), selection.SessionID, manager.afterRawCopy)
 	if err != nil {
 		return nil, err
 	}
-	parsed, metadata, err := collector.LoadVendorFamily(ctx, agentAgy, selection.SessionID)
+	parsed, metadata, err := collector.LoadVendorFamily(ctx, vendors.AgentAgy, selection.SessionID)
 	if err != nil {
 		return nil, processedCaptureFailure(err, sessionbackupv1.KindParsedSessionRecord)
 	}
 	if len(parsed) != len(frozenFamily.ids) {
 		return nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindParsedSessionRecord, false)
 	}
-	records, err := fullsessionrecord.FromParsedFamily(ctx, selection.SourceID, agentAgy, vendors.LocalReadSource, parsed, metadata)
+	records, err := fullsessionrecord.FromParsedFamily(ctx, selection.SourceID, vendors.AgentAgy, vendors.LocalReadSource, parsed, metadata)
 	if err != nil {
 		return nil, processedCaptureFailure(err, sessionbackupv1.KindParsedSessionRecord)
 	}
@@ -100,13 +108,13 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 		}
 		persisted := sessionbackupv1.SynthesisRecord{}
 		if manager.synthesis != nil {
-			cached, loadErr := manager.synthesis.LoadRecord(agentAgy, record.SessionID)
+			cached, loadErr := manager.synthesis.LoadRecord(vendors.AgentAgy, record.SessionID)
 			if loadErr != nil && !errors.Is(loadErr, fs.ErrNotExist) {
 				return nil, captureFailure(sessionbackupv1.ProblemInvalid, sessionbackupv1.KindSynthesis, false)
 			}
 			if loadErr == nil && cached.Revision == record.Session.LastActivityAtMs {
 				persisted = sessionbackupv1.SynthesisRecord{
-					Agent:       agentAgy,
+					Agent:       vendors.AgentAgy,
 					SessionID:   record.SessionID,
 					Revision:    cached.Revision,
 					Model:       cached.Model,
@@ -130,7 +138,7 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 
 	manifest := sessionbackupv1.Manifest{
 		RequiredVersions: []string{sessionbackupv1.ParsedRecordVersion, sessionbackupv1.DatabaseRowsVersion, sessionbackupv1.SchemaVersion},
-		Source:           sessionbackupv1.SourceIdentity{Kind: selection.SourceKind, SourceID: selection.SourceID, Agent: agentAgy, SourceRevision: hashStrings(revisions)},
+		Source:           sessionbackupv1.SourceIdentity{Kind: selection.SourceKind, SourceID: selection.SourceID, Agent: vendors.AgentAgy, SourceRevision: hashStrings(revisions)},
 		Repository:       manifestRepository(repository),
 		Producer:         sessionbackupv1.ProducerIdentity{Name: "coslash", Version: manager.collectorVersion, ParserVersion: manager.parserVersion},
 		Family:           sessionbackupv1.FamilyIdentity{FamilyID: selection.SessionID, RootMemberID: selection.SessionID},
@@ -155,7 +163,7 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 }
 
 func freezeAgyFamily(ctx context.Context, staging, agyRoot, sessionID string, afterRawCopy func()) (*frozenAgyFamily, error) {
-	if !isValidAgyID(sessionID) {
+	if !agy.IsSafeID(sessionID) {
 		return nil, captureFailure(sessionbackupv1.ProblemInvalid, "", false)
 	}
 	resolvedRoot, err := resolveAgyRoot(agyRoot)
@@ -193,24 +201,24 @@ func freezeAgyFamily(ctx context.Context, staging, agyRoot, sessionID string, af
 		rowArtifact := sessionbackupv1.Artifact{
 			LogicalName: rowName,
 			MemberID:    id,
-			Source:      artifactSourceAgy,
+			Source:      sessionbackupv1.ArtifactSourceAgy,
 			Kind:        sessionbackupv1.KindRawMetadataRows,
-			SourceKey:   agySourceKeyIndexRow,
+			SourceKey:   sessionbackupv1.SourceKeyAgyIndexRow,
 			MediaType:   "application/json",
 			Encoding:    sessionbackupv1.EncodingIdentity,
 		}
 		if err := writes.bytes(rowArtifact, member.indexRowJSON); err != nil {
 			return nil, sourceReadFailure(err, sessionbackupv1.KindRawMetadataRows)
 		}
-		hashes[id] = append(hashes[id], agySourceKeyIndexRow+":"+writes.evidence[rowName].SHA256)
+		hashes[id] = append(hashes[id], sessionbackupv1.SourceKeyAgyIndexRow+":"+writes.evidence[rowName].SHA256)
 
 		transcriptName := "members/" + id + "/raw/agy-transcript.jsonl"
 		transcriptArtifact := sessionbackupv1.Artifact{
 			LogicalName: transcriptName,
 			MemberID:    id,
-			Source:      artifactSourceAgy,
+			Source:      sessionbackupv1.ArtifactSourceAgy,
 			Kind:        sessionbackupv1.KindRawTranscript,
-			SourceKey:   agySourceKeyTranscript,
+			SourceKey:   sessionbackupv1.SourceKeyAgyTranscript,
 			MediaType:   "application/x-ndjson",
 			Encoding:    sessionbackupv1.EncodingIdentity,
 		}
@@ -219,7 +227,7 @@ func freezeAgyFamily(ctx context.Context, staging, agyRoot, sessionID string, af
 		}); err != nil {
 			return nil, sourceReadFailure(err, sessionbackupv1.KindRawTranscript)
 		}
-		hashes[id] = append(hashes[id], agySourceKeyTranscript+":"+writes.evidence[transcriptName].SHA256)
+		hashes[id] = append(hashes[id], sessionbackupv1.SourceKeyAgyTranscript+":"+writes.evidence[transcriptName].SHA256)
 	}
 
 	if afterRawCopy != nil {
@@ -292,7 +300,7 @@ func resolveAgyRoot(agyRoot string) (string, error) {
 }
 
 func loadAgyFamilyMembers(ctx context.Context, agyRoot, sessionID string) (map[string]agyRawMember, []string, error) {
-	dbPath := filepath.Join(agyRoot, "conversation_summaries.db")
+	dbPath := agy.IndexDBPath(agyRoot)
 	dbInfo, err := os.Lstat(dbPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -309,74 +317,61 @@ func loadAgyFamilyMembers(ctx context.Context, agyRoot, sessionID string) (map[s
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
+		if errors.Is(err, sessionbackupv1.ErrInvalid) {
+			return nil, nil, captureFailure(sessionbackupv1.ProblemInvalid, sessionbackupv1.KindRawMetadataRows, false)
+		}
 		return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawMetadataRows, true)
 	}
-	target, exists := allRows[sessionID]
-	if !exists {
+	if _, exists := allRows[sessionID]; !exists {
 		return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
 	}
-	if target.parentID != "" {
+
+	for id, row := range allRows {
+		tPath, _, pathErr := agy.VerifyTranscriptPath(agyRoot, id)
+		if pathErr != nil {
+			if errors.Is(pathErr, fs.ErrNotExist) {
+				if id == sessionID {
+					return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
+				}
+				// D-16: conversations without a transcript are skipped rather than uploaded index-only.
+				continue
+			}
+			if errors.Is(pathErr, vendors.ErrInvalidData) {
+				return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
+			}
+			return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
+		}
+		row.transcriptPath = tPath
+		allRows[id] = row
+	}
+
+	families, err := agy.Families(ctx, agyRoot)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawMetadataRows, true)
+	}
+
+	var targetFamily *agy.Family
+	for i := range families {
+		if families[i].ID == sessionID {
+			targetFamily = &families[i]
+			break
+		}
+	}
+	if targetFamily == nil || len(targetFamily.MemberIDs) == 0 {
 		return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawMetadataRows, false)
 	}
 
-	rootOf := func(id string) string {
-		curr := id
-		seen := map[string]bool{curr: true}
-		for {
-			row, ok := allRows[curr]
-			if !ok || row.parentID == "" || seen[row.parentID] {
-				return curr
-			}
-			seen[row.parentID] = true
-			curr = row.parentID
+	ids := append([]string(nil), targetFamily.MemberIDs...)
+	familyMembers := make(map[string]agyRawMember, len(ids))
+	for _, id := range ids {
+		row, ok := allRows[id]
+		if !ok || row.transcriptPath == "" {
+			return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
 		}
-	}
-	targetBattle := strings.TrimSpace(target.battleID)
-	if targetBattle != "" {
-		for id, row := range allRows {
-			if row.parentID == "" && strings.TrimSpace(row.battleID) == targetBattle && id < sessionID {
-				return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawMetadataRows, false)
-			}
-		}
-	}
-
-	inFamily := func(row agyRawMember) bool {
-		root := rootOf(row.id)
-		if root == sessionID {
-			return true
-		}
-		if targetBattle == "" {
-			return false
-		}
-		rootRow, ok := allRows[root]
-		return ok && strings.TrimSpace(rootRow.battleID) == targetBattle
-	}
-
-	brainDir := filepath.Join(agyRoot, "brain")
-	if info, err := os.Lstat(brainDir); err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
-	}
-
-	familyMembers := map[string]agyRawMember{}
-	ids := []string{}
-	for id, row := range allRows {
-		if !inFamily(row) {
-			continue
-		}
-		transcriptPath, missing, pathErr := verifiedAgyTranscriptPath(brainDir, id)
-		if pathErr != nil {
-			return nil, nil, pathErr
-		}
-		if missing {
-			if id == sessionID {
-				return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
-			}
-			// D-16: conversations without a transcript are skipped rather than uploaded index-only.
-			continue
-		}
-		row.transcriptPath = transcriptPath
 		familyMembers[id] = row
-		ids = append(ids, id)
 	}
 	for id, member := range familyMembers {
 		if id != sessionID && member.parentID != "" {
@@ -385,33 +380,64 @@ func loadAgyFamilyMembers(ctx context.Context, agyRoot, sessionID string) (map[s
 			}
 		}
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		if (ids[i] == sessionID) != (ids[j] == sessionID) {
-			return ids[i] == sessionID
-		}
-		return ids[i] < ids[j]
-	})
 	return familyMembers, ids, nil
 }
 
+func selectAgyIndexColumns(ctx context.Context, db *sql.DB) ([]string, error) {
+	pragmaRows, err := db.QueryContext(ctx, "PRAGMA table_info(conversation_summaries)")
+	if err != nil {
+		return nil, err
+	}
+	present := map[string]bool{}
+	for pragmaRows.Next() {
+		var (
+			cid, notNull, pk int
+			name, colType    string
+			defaultVal       sql.NullString
+		)
+		if err := pragmaRows.Scan(&cid, &name, &colType, &notNull, &defaultVal, &pk); err != nil {
+			_ = pragmaRows.Close()
+			return nil, err
+		}
+		present[strings.ToLower(name)] = true
+	}
+	if err := pragmaRows.Err(); err != nil {
+		_ = pragmaRows.Close()
+		return nil, err
+	}
+	if err := pragmaRows.Close(); err != nil {
+		return nil, err
+	}
+	if !present["conversation_id"] {
+		return nil, fmt.Errorf("missing conversation_id column")
+	}
+	cols := make([]string, 0, len(agyBackupIndexColumns))
+	for _, col := range agyBackupIndexColumns {
+		if present[col] {
+			cols = append(cols, col)
+		}
+	}
+	return cols, nil
+}
+
 func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMember, error) {
-	db, err := sql.Open("sqlite", agyBackupReadOnlyDSN(dbPath))
+	db, err := sql.Open("sqlite", agy.ReadOnlyDSN(dbPath))
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
-	rows, err := db.QueryContext(ctx, "SELECT * FROM conversation_summaries")
+	cols, err := selectAgyIndexColumns(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+strings.Join(cols, ", ")+" FROM conversation_summaries ORDER BY conversation_id ASC")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
 	result := map[string]agyRawMember{}
 	for rows.Next() {
 		values := make([]any, len(cols))
@@ -422,39 +448,36 @@ func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMembe
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, err
 		}
-		columns := make([]string, 0, len(cols))
 		values2 := make([]sessionbackupv1.DatabaseValue, 0, len(cols))
 		var id, parentID, battleID string
 		for i, col := range cols {
-			if col == "raw_summary" {
-				// D-02r: never read or export protobuf summary blobs.
-				continue
+			dbVal, valErr := agyDatabaseValue(values[i])
+			if valErr != nil {
+				return nil, valErr
 			}
-			val := normalizeSQLiteValue(values[i])
-			columns = append(columns, col)
-			values2 = append(values2, agyDatabaseValue(val))
-			if s, ok := val.(string); ok {
+			values2 = append(values2, dbVal)
+			if dbVal.Type == "text" {
 				switch col {
 				case "conversation_id":
-					id = s
+					id = dbVal.Value
 				case "parent_conversation_id":
-					parentID = s
+					parentID = dbVal.Value
 				case "battle_id":
-					battleID = s
+					battleID = dbVal.Value
 				}
 			}
 		}
-		if !isValidAgyID(id) {
+		if !agy.IsSafeID(id) {
 			continue
 		}
-		if parentID != "" && !isValidAgyID(parentID) {
+		if parentID != "" && !agy.IsSafeID(parentID) {
 			parentID = ""
 		}
 		encoded, err := sessionbackupv1.FreezeDatabaseRows(sessionbackupv1.DatabaseRows{
 			Database: sessionbackupv1.AgyIndexDatabase,
 			Tables: []sessionbackupv1.DatabaseTable{{
 				Name:    sessionbackupv1.AgyIndexDatabase,
-				Columns: columns,
+				Columns: cols,
 				Rows:    []sessionbackupv1.DatabaseRow{{MemberID: id, Values: values2}},
 			}},
 		})
@@ -474,87 +497,32 @@ func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMembe
 	return result, nil
 }
 
-// agyDatabaseValue maps a normalized SQLite value to the session-backup row
-// encoding. Values the contract cannot carry are recorded as null.
-func agyDatabaseValue(v any) sessionbackupv1.DatabaseValue {
-	switch typed := v.(type) {
-	case int64:
-		return sessionbackupv1.DatabaseValue{Type: "integer", Value: strconv.FormatInt(typed, 10)}
-	case float64:
-		return sessionbackupv1.DatabaseValue{Type: "real", Value: fmt.Sprintf("%016x", math.Float64bits(typed))}
-	case string:
-		if len(typed) <= sessionbackupv1.MaxDatabaseValueBytes {
-			return sessionbackupv1.DatabaseValue{Type: "text", Value: typed}
-		}
-	}
-	return sessionbackupv1.DatabaseValue{Type: "null"}
-}
-
-func normalizeSQLiteValue(v any) any {
+// agyDatabaseValue maps a SQLite value to the session-backup row encoding and
+// fails the capture when a value cannot be represented under the contract.
+func agyDatabaseValue(v any) (sessionbackupv1.DatabaseValue, error) {
 	switch typed := v.(type) {
 	case nil:
-		return nil
+		return sessionbackupv1.DatabaseValue{Type: "null"}, nil
+	case int64:
+		return sessionbackupv1.DatabaseValue{Type: "integer", Value: strconv.FormatInt(typed, 10)}, nil
+	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return sessionbackupv1.DatabaseValue{}, fmt.Errorf("%w: non-finite float", sessionbackupv1.ErrInvalid)
+		}
+		return sessionbackupv1.DatabaseValue{Type: "real", Value: fmt.Sprintf("%016x", math.Float64bits(typed))}, nil
+	case string:
+		if !utf8.ValidString(typed) || len(typed) > sessionbackupv1.MaxDatabaseValueBytes {
+			return sessionbackupv1.DatabaseValue{}, fmt.Errorf("%w: invalid text value", sessionbackupv1.ErrInvalid)
+		}
+		return sessionbackupv1.DatabaseValue{Type: "text", Value: typed}, nil
 	case []byte:
-		if utf8.Valid(typed) {
-			return string(typed)
+		if !utf8.Valid(typed) || len(typed) > sessionbackupv1.MaxDatabaseValueBytes {
+			return sessionbackupv1.DatabaseValue{}, fmt.Errorf("%w: invalid byte value", sessionbackupv1.ErrInvalid)
 		}
-		return nil
+		return sessionbackupv1.DatabaseValue{Type: "text", Value: string(typed)}, nil
 	case time.Time:
-		return typed.UTC().Format(time.RFC3339Nano)
+		return sessionbackupv1.DatabaseValue{Type: "text", Value: typed.UTC().Format(time.RFC3339Nano)}, nil
 	default:
-		return typed
+		return sessionbackupv1.DatabaseValue{}, fmt.Errorf("%w: unsupported SQLite value %T", sessionbackupv1.ErrInvalid, v)
 	}
-}
-
-func isValidAgyID(id string) bool {
-	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\\x00") && filepath.Base(id) == id
-}
-
-func verifiedAgyTranscriptPath(brainDir, id string) (string, bool, error) {
-	convDir := filepath.Join(brainDir, id)
-	sysDir := filepath.Join(convDir, ".system_generated")
-	logsDir := filepath.Join(sysDir, "logs")
-	for _, dir := range []string{convDir, sysDir, logsDir} {
-		info, err := os.Lstat(dir)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return "", true, nil
-			}
-			return "", false, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return "", false, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
-		}
-	}
-	transcript := filepath.Join(logsDir, "transcript_full.jsonl")
-	info, err := os.Lstat(transcript)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", true, nil
-		}
-		return "", false, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
-	}
-	if !info.Mode().IsRegular() {
-		return "", false, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
-	}
-	return transcript, false, nil
-}
-
-func agyBackupReadOnlyDSN(path string) string {
-	urlPath := path
-	if runtime.GOOS == "windows" {
-		urlPath = filepath.ToSlash(path)
-		if filepath.VolumeName(path) != "" && !strings.HasPrefix(urlPath, "/") {
-			urlPath = "/" + urlPath
-		}
-	}
-	return (&url.URL{
-		Scheme: "file",
-		Path:   urlPath,
-		RawQuery: url.Values{
-			"mode":          {"ro"},
-			"_query_only":   {"1"},
-			"_busy_timeout": {"1000"},
-		}.Encode(),
-	}).String()
 }

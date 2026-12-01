@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,17 +45,23 @@ func setupAgyBackupFixture(t *testing.T) (home, agyRoot, dbPath, rootTranscript,
 			title TEXT NOT NULL DEFAULT '',
 			parent_conversation_id TEXT NOT NULL DEFAULT '',
 			battle_id TEXT NOT NULL DEFAULT '',
+			workspace_uris TEXT NOT NULL DEFAULT '[]',
+			status TEXT NOT NULL DEFAULT '',
+			last_modified_time TEXT NOT NULL DEFAULT '',
+			step_count INTEGER NOT NULL DEFAULT 0,
+			killed NUMERIC NOT NULL DEFAULT 0,
+			not_fully_idle NUMERIC NOT NULL DEFAULT 0,
 			raw_summary BLOB
 		);`
 	if _, err := db.Exec(ddl); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('root-id', 'Root Title', '', '', X'089601')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO conversation_summaries (conversation_id, title, parent_conversation_id, battle_id, raw_summary) VALUES ('root-id', 'Root Title', '', '', X'089601')`); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('child-id', 'Child Title', 'root-id', '', X'089602')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO conversation_summaries (conversation_id, title, parent_conversation_id, battle_id, raw_summary) VALUES ('child-id', 'Child Title', 'root-id', '', X'089602')`); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
@@ -103,18 +110,18 @@ func TestAgyBackupProducerRejectsSSHAndHandlesMissingAndNonRoot(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	_, err := mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceSSH, SourceID: "remote-1", Agent: "agy", SessionID: "root-id"})
+	_, err := mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceSSH, SourceID: "remote-1", Agent: vendors.AgentAgy, SessionID: "root-id"})
 	var prepErr *PreparationError
 	if !errors.As(err, &prepErr) || len(prepErr.Coverage.Problems) == 0 || prepErr.Coverage.Problems[0].Code != sessionbackupv1.ProblemUnsupported {
 		t.Fatalf("SSH selection err = %v", err)
 	}
 
-	_, err = mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: "agy", SessionID: "does-not-exist"})
+	_, err = mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: vendors.AgentAgy, SessionID: "does-not-exist"})
 	if !errors.As(err, &prepErr) || !prepErr.SourceMissing {
 		t.Fatalf("missing session err = %+v", err)
 	}
 
-	_, err = mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: "agy", SessionID: "child-id"})
+	_, err = mgr.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: vendors.AgentAgy, SessionID: "child-id"})
 	if !errors.As(err, &prepErr) || len(prepErr.Coverage.Problems) == 0 || prepErr.Coverage.Problems[0].Code != sessionbackupv1.ProblemUnattributable {
 		t.Fatalf("non-root child selection err = %+v", err)
 	}
@@ -126,7 +133,7 @@ func TestAgyBackupProducerRejectsSSHAndHandlesMissingAndNonRoot(t *testing.T) {
 		ParserVersion:    "test",
 		LocalHome:        func() (string, error) { return emptyHome, nil },
 	})
-	_, err = mgrEmpty.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: "agy", SessionID: "root-id"})
+	_, err = mgrEmpty.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: vendors.AgentAgy, SessionID: "root-id"})
 	if !errors.As(err, &prepErr) || !prepErr.SourceMissing {
 		t.Fatalf("missing agy root err = %+v", err)
 	}
@@ -155,10 +162,10 @@ func TestFreezeAgyFamilyAllowlistAndMutationStability(t *testing.T) {
 		t.Fatalf("artifacts = %+v, want 4", frozen.writes.artifacts)
 	}
 	for _, art := range frozen.writes.artifacts {
-		if art.Source != "agy" {
+		if art.Source != sessionbackupv1.ArtifactSourceAgy {
 			t.Fatalf("unexpected artifact source: %+v", art)
 		}
-		if art.SourceKey != agySourceKeyIndexRow && art.SourceKey != agySourceKeyTranscript {
+		if art.SourceKey != sessionbackupv1.SourceKeyAgyIndexRow && art.SourceKey != sessionbackupv1.SourceKeyAgyTranscript {
 			t.Fatalf("disallowed artifact source key: %+v", art)
 		}
 	}
@@ -222,7 +229,7 @@ func TestFreezeAgyFamilyAllowlistAndMutationStability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('placeholder-child', '', 'root-id', '', NULL)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO conversation_summaries (conversation_id, title, parent_conversation_id, battle_id, raw_summary) VALUES ('placeholder-child', '', 'root-id', '', NULL)`); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
@@ -243,6 +250,38 @@ func TestFreezeAgyFamilyAllowlistAndMutationStability(t *testing.T) {
 	}
 }
 
+func TestAgyDatabaseValueFailsCaptureForUnencodableValues(t *testing.T) {
+	for name, val := range map[string]any{
+		"invalid utf8 bytes":  []byte{0xff, 0xfe},
+		"invalid utf8 string": string([]byte{0xff, 0xfe}),
+		"oversized text":      strings.Repeat("x", sessionbackupv1.MaxDatabaseValueBytes+1),
+		"nan float":           math.NaN(),
+		"inf float":           math.Inf(1),
+		"unsupported type":    struct{}{},
+	} {
+		if got, err := agyDatabaseValue(val); err == nil {
+			t.Fatalf("%s: expected error, got %+v", name, got)
+		}
+	}
+
+	_, agyRoot, dbPath, _, _ := setupAgyBackupFixture(t)
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE conversation_summaries SET title = X'FFFE' WHERE conversation_id = 'root-id'`); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	_, err = freezeAgyFamily(context.Background(), t.TempDir(), agyRoot, "root-id", nil)
+	var capErr *captureError
+	if !errors.As(err, &capErr) || capErr.code != sessionbackupv1.ProblemInvalid {
+		t.Fatalf("expected ProblemInvalid for non-UTF8 column value, got %v", err)
+	}
+}
+
 func TestPrepareAgyEndToEndWithFakeVendor(t *testing.T) {
 	home, _, _, _, _ := setupAgyBackupFixture(t)
 	workDir := filepath.Join(home, "repo")
@@ -250,14 +289,14 @@ func TestPrepareAgyEndToEndWithFakeVendor(t *testing.T) {
 		t.Fatal(err)
 	}
 	var familyLoads int
-	restore := collector.SetVendorSourceForTest("agy", collector.VendorSourceHooks{
+	restore := collector.SetVendorSourceForTest(vendors.AgentAgy, collector.VendorSourceHooks{
 		LoadFamily: func(_ context.Context, id string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
 			familyLoads++
 			t0 := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).UnixMilli()
 			p1 := "Root prompt"
 			root := &vendors.ParsedSession{
 				Session: &session.Session{
-					ID: "root-id", Agent: "agy", WorkingDirectory: workDir,
+					ID: "root-id", Agent: vendors.AgentAgy, WorkingDirectory: workDir,
 					StartedAt: t0, LastActivityTime: t0 + 10_000,
 					TokensKnown: true,
 					Tokens:      map[string]session.ModelTokens{"claude-sonnet-4-5": {InputTokens: 100, OutputTokens: 50}},
@@ -275,7 +314,7 @@ func TestPrepareAgyEndToEndWithFakeVendor(t *testing.T) {
 			child := &vendors.ParsedSession{
 				ParentID: "root-id", SpawnKey: "s1", InTurn: false,
 				Session: &session.Session{
-					ID: "child-id", Agent: "agy", WorkingDirectory: workDir,
+					ID: "child-id", Agent: vendors.AgentAgy, WorkingDirectory: workDir,
 					StartedAt: t0 + 1_000, LastActivityTime: t0 + 5_000,
 					TokensKnown:    true,
 					Tokens:         map[string]session.ModelTokens{"claude-sonnet-4-5": {InputTokens: 50, OutputTokens: 20}},
@@ -309,22 +348,11 @@ func TestPrepareAgyEndToEndWithFakeVendor(t *testing.T) {
 	prepared, err := mgr.Prepare(context.Background(), Selection{
 		SourceKind: sessionbackupv1.SourceLocal,
 		SourceID:   "local",
-		Agent:      "agy",
+		Agent:      vendors.AgentAgy,
 		SessionID:  "root-id",
 	})
 	if familyLoads != 1 {
 		t.Fatalf("LoadVendorFamily calls = %d, want 1", familyLoads)
-	}
-	probeErr := sessionbackupv1.Validate(sessionbackupv1.Manifest{
-		SchemaVersion:    sessionbackupv1.SchemaVersion,
-		CanonicalVersion: sessionbackupv1.CanonicalVersion,
-		RequiredVersions: []string{sessionbackupv1.ParsedRecordVersion, sessionbackupv1.SchemaVersion},
-		Source:           sessionbackupv1.SourceIdentity{Kind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: "agy", SourceRevision: "rev"},
-	})
-	if probeErr != nil && strings.Contains(probeErr.Error(), "invalid source identity") && err != nil {
-		// Until agy-02 is rebased underneath agy-10, fullsession/v1 and sessionbackup/v1
-		// have not yet added "agy" to their closed agent allowlists.
-		t.Skip("awaiting agy-02 rebase for fullsession/v1 and sessionbackup/v1 'agy' allowlists")
 	}
 	if err != nil {
 		t.Fatalf("Prepare failed: %v", err)
