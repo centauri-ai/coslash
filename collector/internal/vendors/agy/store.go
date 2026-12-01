@@ -95,7 +95,7 @@ func VerifyTranscriptPath(root, id string) (string, fs.FileInfo, error) {
 
 func verifyTranscriptPath(root, id string, source vendors.ReadSource) (string, fs.FileInfo, error) {
 	if !IsSafeID(id) {
-		return "", nil, fmt.Errorf("agy: invalid conversation id %q", id)
+		return "", nil, fmt.Errorf("%w: agy: invalid conversation id %q", vendors.ErrInvalidData, id)
 	}
 	tPath := TranscriptPath(root, id)
 	if source == vendors.LocalReadSource {
@@ -107,7 +107,7 @@ func verifyTranscriptPath(root, id string, source vendors.ReadSource) (string, f
 				return "", nil, err
 			}
 			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-				return "", nil, fmt.Errorf("agy: non-directory or symlink at %s", cur)
+				return "", nil, fmt.Errorf("%w: agy: non-directory or symlink at %s", vendors.ErrInvalidData, cur)
 			}
 		}
 		info, err := os.Lstat(tPath)
@@ -115,7 +115,7 @@ func verifyTranscriptPath(root, id string, source vendors.ReadSource) (string, f
 			return "", nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return "", nil, fmt.Errorf("agy: non-regular transcript at %s", tPath)
+			return "", nil, fmt.Errorf("%w: agy: non-regular transcript at %s", vendors.ErrInvalidData, tPath)
 		}
 		return tPath, info, nil
 	}
@@ -124,7 +124,7 @@ func verifyTranscriptPath(root, id string, source vendors.ReadSource) (string, f
 		return "", nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return "", nil, fmt.Errorf("agy: non-regular transcript at %s", tPath)
+		return "", nil, fmt.Errorf("%w: agy: non-regular transcript at %s", vendors.ErrInvalidData, tPath)
 	}
 	return tPath, info, nil
 }

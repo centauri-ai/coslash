@@ -184,7 +184,7 @@ func TestInventoryJSONIsContentFree(t *testing.T) {
 		"scannedAt": true, "durationMs": true, "files": true, "bytes": true, "largestBytes": true, "filesOver10MiB": true,
 		"agents": true, "windows": true, "agent": true, "sessions": true, "h24": true, "d3": true, "d7": true, "d10": true, "d30": true, "d60": true, "all": true,
 	}
-	agentNames := map[string]bool{vendors.AgentClaude: true, vendors.AgentCodex: true, vendors.AgentCursor: true, vendors.AgentOpenCode: true, vendors.AgentGrok: true, "agy": true}
+	agentNames := map[string]bool{vendors.AgentClaude: true, vendors.AgentCodex: true, vendors.AgentCursor: true, vendors.AgentOpenCode: true, vendors.AgentGrok: true, vendors.AgentAgy: true}
 	var document any
 	if err := json.Unmarshal(encoded, &document); err != nil {
 		t.Fatal(err)
