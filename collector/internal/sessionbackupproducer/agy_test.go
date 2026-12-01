@@ -282,6 +282,44 @@ func TestAgyDatabaseValueFailsCaptureForUnencodableValues(t *testing.T) {
 	}
 }
 
+func TestAgyCaptureIgnoresUnrelatedBadRows(t *testing.T) {
+	_, agyRoot, dbPath, _, _ := setupAgyBackupFixture(t)
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO conversation_summaries (conversation_id, title) VALUES ('other-bad-title', X'FFFE')`,
+		`INSERT INTO conversation_summaries (conversation_id, title) VALUES ('other-symlink', 'Other')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	badDir := filepath.Join(agyRoot, "brain", "other-bad-title", ".system_generated", "logs")
+	if err := os.MkdirAll(badDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badDir, "transcript_full.jsonl"), []byte("{\"step_index\":0,\"type\":\"USER_INPUT\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(agyRoot, "brain", "child-id"), filepath.Join(agyRoot, "brain", "other-symlink")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+
+	frozen, err := freezeAgyFamily(context.Background(), t.TempDir(), agyRoot, "root-id", nil)
+	if err != nil || len(frozen.ids) != 2 {
+		t.Fatalf("freeze root-id with unrelated bad rows = %+v, %v", frozen, err)
+	}
+	_, err = freezeAgyFamily(context.Background(), t.TempDir(), agyRoot, "other-bad-title", nil)
+	var capErr *captureError
+	if !errors.As(err, &capErr) || capErr.code != sessionbackupv1.ProblemInvalid {
+		t.Fatalf("expected ProblemInvalid when the target row itself is unencodable, got %v", err)
+	}
+}
+
 func TestPrepareAgyEndToEndWithFakeVendor(t *testing.T) {
 	home, _, _, _, _ := setupAgyBackupFixture(t)
 	workDir := filepath.Join(home, "repo")

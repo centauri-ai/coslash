@@ -174,6 +174,10 @@ func buildFamiliesFromMembers(source vendors.ReadSource, kept []indexedMember) [
 		if bid == "" {
 			continue
 		}
+		// Only a parent-tree root can lead a battle; a subagent stays with its parent.
+		if resolveParentRoot(member.row.ID) != member.row.ID {
+			continue
+		}
 		cand := battleCandidate{
 			id:        member.row.ID,
 			startedAt: memberTranscriptStartTime(source, member),
@@ -184,11 +188,11 @@ func buildFamiliesFromMembers(source vendors.ReadSource, kept []indexedMember) [
 	}
 
 	canonicalFamilyID := func(member indexedMember) (string, string) {
+		// A member follows its parent-tree root's battle, so a child whose own
+		// battle_id differs is never split from its parent. Each entry's own
+		// battle_id is still reported as its BattleGroupID.
 		rootID := resolveParentRoot(member.row.ID)
-		bid := strings.TrimSpace(member.row.BattleID)
-		if bid == "" {
-			bid = strings.TrimSpace(byID[rootID].row.BattleID)
-		}
+		bid := strings.TrimSpace(byID[rootID].row.BattleID)
 		if bid != "" {
 			if canonical, ok := battleRoot[bid]; ok {
 				rootID = canonical.id

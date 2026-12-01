@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -638,7 +639,8 @@ func TestAsmBattleRootByTranscriptStartTimeAndOwnBattleID(t *testing.T) {
 	asmWriteTranscript(t, root, lateID, lateTranscript, mod)
 	asmWriteTranscript(t, root, earlyID, earlyTranscript, mod)
 
-	// Entry with its own battle_id distinct from parent uses its own battle_id.
+	// A child whose own battle_id differs from its parent's stays in its parent's
+	// family; it never leads or joins the other battle.
 	asmInsertFullRow(t, dbPath, "parent-b1", "Parent B1", "", "", "battle-1", "2026-12-01 02:00:00+00:00", 0, 0)
 	asmInsertFullRow(t, dbPath, "child-own-b2", "Child Own B2", "parent-b1", "", "battle-2", "2026-12-01 02:00:00+00:00", 0, 0)
 	asmInsertFullRow(t, dbPath, "peer-b2", "Peer B2", "", "", "battle-2", "2026-12-01 02:00:00+00:00", 0, 0)
@@ -659,8 +661,12 @@ func TestAsmBattleRootByTranscriptStartTimeAndOwnBattleID(t *testing.T) {
 		t.Fatalf("battle-time family = %+v, want root %s", bTime, earlyID)
 	}
 	b2, ok := byBattle["battle-2"]
-	if !ok || b2.ID != "peer-b2" || len(b2.MemberIDs) != 2 {
-		t.Fatalf("battle-2 family = %+v, want root peer-b2 with child-own-b2", b2)
+	if !ok || b2.ID != "peer-b2" || len(b2.MemberIDs) != 1 {
+		t.Fatalf("battle-2 family = %+v, want root peer-b2 alone", b2)
+	}
+	b1, ok := byBattle["battle-1"]
+	if !ok || b1.ID != "parent-b1" || !slices.Contains(b1.MemberIDs, "child-own-b2") {
+		t.Fatalf("battle-1 family = %+v, want root parent-b1 with child-own-b2", b1)
 	}
 }
 
