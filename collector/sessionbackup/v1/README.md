@@ -15,8 +15,8 @@ backup.
 ## Producer and artifact inventory
 
 Complete backup v1 supports local Codex, SSH Codex, local Claude, local
-OpenCode, local Cursor IDE/CLI, local Grok, and local Pi. Claude SSH, OpenCode SSH,
-Cursor SSH, Grok SSH, and Pi SSH must surface the blocking code
+OpenCode, local Cursor IDE/CLI, local Grok, local Pi, and local Antigravity (`agy`). Claude SSH, OpenCode SSH,
+Cursor SSH, Grok SSH, Pi SSH, and Antigravity SSH must surface the blocking code
 `complete_backup_unsupported`; they must not fall back to a metadata-only
 success. The table below specifies the Codex inputs.
 
@@ -113,11 +113,18 @@ are excluded. Missing required, malformed present, unsafe, ambiguous or changing
 inputs block completion and retain the prior verified bundle. Grok has no
 `raw-metadata-rows` input or database projection version; SSH is unsupported.
 
+Local Antigravity (`agent=agy`) requires one `raw-metadata-rows` index-row
+projection (`sourceKey=agy-index-row`) from `conversation_summaries.db` and one
+`raw-transcript` JSONL (`sourceKey=agy-transcript`) for every family member, and
+requires `session-backup-db-rows/v1` in `requiredVersions`. `raw-sidecar`
+artifacts, per-conversation databases (`conversations/*.db`),
+`brain/**/.user_uploaded`, `implicit/`, `log/`, and SSH sources are prohibited.
+
 ## Canonical manifest and identity
 
 [`schema.json`](schema.json) is the language-neutral manifest shape and
 [`database-rows.schema.json`](database-rows.schema.json) defines the generic
-attributed shared-database projection used by OpenCode and by Cursor IDE and CLI.
+attributed shared-database projection used by OpenCode, Cursor IDE and CLI, and Antigravity.
 [`enrichment.schema.json`](enrichment.schema.json) and
 [`synthesis.schema.json`](synthesis.schema.json) pin the two processed
 documents. Canonical bytes are
@@ -191,8 +198,8 @@ must not assign a complete hash or present it as a verified manifest.
 
 Required semantic versions are closed for v1. Consumers reject a version they
 do not understand rather than guessing. `requiredVersions` is sorted and must
-contain both `full-session-record/v1` and `session-backup/v1`. OpenCode and
-Cursor also require `session-backup-db-rows/v1`; Codex, Claude and Grok prohibit it.
+contain both `full-session-record/v1` and `session-backup/v1`. OpenCode,
+Cursor, and Antigravity also require `session-backup-db-rows/v1`; Codex, Claude and Grok prohibit it.
 This
 is exercised by the published unknown-version fixture.
 

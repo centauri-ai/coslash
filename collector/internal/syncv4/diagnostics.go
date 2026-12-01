@@ -84,7 +84,7 @@ func (q *Queue) localDiagnostics(now time.Time) *hubclient.LocalDiagnostics {
 		return nil
 	}
 	d := &hubclient.LocalDiagnostics{Version: 1, Account: identity, State: "unknown", Agents: []hubclient.DiagnosticsAgent{}}
-	names := []string{"claude", "codex", "cursor", "grok", "opencode", "pi"}
+	names := []string{"agy", "claude", "codex", "cursor", "grok", "opencode", "pi"}
 	roots := map[string][]string{"claude": {"~/.claude/projects"}, "codex": {"~/.codex/archived_sessions", "~/.codex/sessions"}}
 	for _, name := range names {
 		a := hubclient.DiagnosticsAgent{Agent: name, Roots: []hubclient.DiagnosticsRoot{}}

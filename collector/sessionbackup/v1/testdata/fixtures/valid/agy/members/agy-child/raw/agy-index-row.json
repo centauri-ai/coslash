@@ -1,0 +1,1 @@
+{"schemaVersion":"session-backup-db-rows/v1","database":"conversation_summaries","tables":[{"name":"conversation_summaries","columns":["conversation_id","title","parent_conversation_id"],"rows":[{"memberId":"agy-child","values":[{"type":"text","value":"agy-child"},{"type":"text","value":"Research subagent"},{"type":"text","value":"agy-root"}]}]}]}

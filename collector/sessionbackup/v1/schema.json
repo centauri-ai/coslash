@@ -6,17 +6,48 @@
   "additionalProperties": false,
   "allOf": [
     {
-      "if": { "properties": { "source": { "properties": { "agent": { "enum": ["cursor", "opencode"] } } } } },
+      "if": { "properties": { "source": { "properties": { "agent": { "enum": ["agy", "cursor", "opencode"] } } } } },
       "then": { "properties": { "requiredVersions": { "const": ["full-session-record/v1", "session-backup-db-rows/v1", "session-backup/v1"] } } },
       "else": { "properties": { "requiredVersions": { "const": ["full-session-record/v1", "session-backup/v1"] } } }
     },
     {
-      "if": { "properties": { "source": { "properties": { "agent": { "enum": ["claude", "cursor", "opencode", "grok", "pi"] } } } } },
+      "if": { "properties": { "source": { "properties": { "agent": { "enum": ["agy", "claude", "cursor", "opencode", "grok", "pi"] } } } } },
       "then": { "properties": { "source": { "properties": { "kind": { "const": "local" } } } } }
     },
     {
       "if": { "properties": { "source": { "properties": { "agent": { "const": "pi" } } } } },
       "then": { "properties": { "members": { "maxItems": 1 } } }
+    },
+    {
+      "if": { "properties": { "source": { "properties": { "agent": { "const": "agy" } } } } },
+      "then": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "allOf": [
+                {
+                  "properties": {
+                    "kind": { "not": { "const": "raw-sidecar" } },
+                    "logicalName": {
+                      "not": {
+                        "pattern": "(?:\\.[dD][bB](?:-[wW][aA][lL]|-[sS][hH][mM])?$|(?:/|^)(?:conversations|\\.user_uploaded|implicit|log)(?:/|$))"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "raw-metadata-rows" } } },
+                  "then": { "properties": { "sourceKey": { "const": "agy-index-row" } } }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "raw-transcript" } } },
+                  "then": { "properties": { "sourceKey": { "const": "agy-transcript" } } }
+                }
+              ]
+            }
+          }
+        }
+      }
     }
   ],
   "required": [
@@ -82,7 +113,7 @@
       "properties": {
         "kind": { "enum": ["local", "ssh"] },
         "sourceId": { "$ref": "#/$defs/identifier" },
-        "agent": { "enum": ["codex", "claude", "cursor", "opencode", "grok", "pi"] },
+        "agent": { "enum": ["codex", "claude", "cursor", "opencode", "grok", "pi", "agy"] },
         "sourceRevision": { "$ref": "#/$defs/identifier" }
       }
     },
@@ -153,7 +184,7 @@
           "pattern": "^(?![A-Za-z]:/)(?!/)(?!.*//)(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?!.*[\\u0000-\\u001f\\u007f])[^/]+(?:/[^/]+)*$"
         },
         "memberId": { "$ref": "#/$defs/identifier" },
-        "source": { "enum": ["codex", "claude", "cursor", "opencode", "grok", "pi", "coslash"] },
+        "source": { "enum": ["codex", "claude", "cursor", "opencode", "grok", "pi", "agy", "coslash"] },
         "kind": {
           "enum": ["exact-change-body", "parsed-session-record", "raw-metadata-rows", "raw-sidecar", "raw-transcript", "session-enrichment", "synthesis"]
         },

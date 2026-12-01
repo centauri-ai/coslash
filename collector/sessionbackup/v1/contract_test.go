@@ -687,6 +687,7 @@ func TestInventoryAndProducerCoverageAreExplicit(t *testing.T) {
 		"opencode/local": true, "opencode/ssh": false,
 		"grok/local": true, "grok/ssh": false,
 		"pi/local": true, "pi/ssh": false,
+		"agy/local": true, "agy/ssh": false,
 	}
 	for _, status := range CoverageMatrix {
 		key := status.Agent + "/" + status.SourceKind
@@ -1160,6 +1161,134 @@ func TestPiBackupFixtureRoundTripAndGuards(t *testing.T) {
 		}
 		if err := schemaValidationError(t, "schema.json", invalidBytes); err == nil {
 			t.Fatalf("schema accepted Pi variant %q", change)
+		}
+	}
+}
+
+func TestAgyBackupFixtureAndExclusions(t *testing.T) {
+	root := filepath.Join("testdata", "fixtures", "valid", "agy")
+	manifest, err := VerifyDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Source.Agent != ArtifactSourceAgy || manifest.Source.Kind != SourceLocal || len(manifest.Members) != 2 ||
+		manifest.Members[0].MemberID != "agy-root" || manifest.Members[1].ParentMemberID != "agy-root" {
+		t.Fatalf("agy identity = %+v", manifest)
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(root, ManifestFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateAgainstSchema(t, "schema.json", manifestBytes)
+	blobs := map[string][]byte{}
+	for _, item := range manifest.Artifacts {
+		blob, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(item.LogicalName)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		blobs[item.LogicalName] = blob
+		switch item.Kind {
+		case KindRawMetadataRows:
+			validateAgainstSchema(t, "database-rows.schema.json", blob)
+		case KindSessionEnrichment:
+			validateAgainstSchema(t, "enrichment.schema.json", blob)
+		}
+	}
+
+	for _, forbidden := range []struct {
+		name        string
+		logicalName string
+		kind        string
+		sourceKey   string
+		mediaType   string
+	}{
+		{"conversation db sidecar", "members/agy-root/raw/conversations/agy-root.db", KindRawSidecar, "conversations/agy-root.db", "application/octet-stream"},
+		{"conversation db transcript", "members/agy-root/raw/agy-root.db", KindRawTranscript, SourceKeyAgyTranscript, "application/octet-stream"},
+		{"user uploaded media", "members/agy-root/raw/brain/agy-root/.user_uploaded/input.png", KindRawTranscript, SourceKeyAgyTranscript, "image/png"},
+		{"implicit store", "members/agy-root/raw/implicit/state.json", KindRawTranscript, SourceKeyAgyTranscript, "application/json"},
+		{"log directory", "members/agy-root/raw/log/agy.log", KindRawTranscript, SourceKeyAgyTranscript, "text/plain"},
+	} {
+		t.Run(forbidden.name, func(t *testing.T) {
+			candidate := cloneManifest(manifest)
+			candidate.CompleteBackupSHA256 = ""
+			candidateBlobs := cloneBlobMap(blobs)
+			candidate.Artifacts = append(candidate.Artifacts, Artifact{
+				LogicalName: forbidden.logicalName, MemberID: "agy-root", Source: ArtifactSourceAgy,
+				Kind: forbidden.kind, SourceKey: forbidden.sourceKey, MediaType: forbidden.mediaType, Encoding: EncodingIdentity,
+			})
+			candidateBlobs[forbidden.logicalName] = []byte("prohibited bytes")
+			if _, err := Freeze(candidate, candidateBlobs); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Freeze accepted %s: %v", forbidden.name, err)
+			}
+			rawBytes := freezeFixture(t, candidate, candidateBlobs)
+			if _, err := Verify(rawBytes, blobOpener(candidateBlobs)); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Verify accepted %s: %v", forbidden.name, err)
+			}
+			if err := schemaValidationError(t, "schema.json", rawBytes); err == nil {
+				t.Fatalf("schema accepted %s", forbidden.name)
+			}
+		})
+	}
+
+	for _, badDB := range []string{"conversations", "agy-root.db"} {
+		t.Run("database-"+badDB, func(t *testing.T) {
+			candidate := cloneManifest(manifest)
+			candidate.CompleteBackupSHA256 = ""
+			candidateBlobs := cloneBlobMap(blobs)
+			badRows, err := FreezeDatabaseRows(DatabaseRows{
+				Database: badDB,
+				Tables: []DatabaseTable{{
+					Name: "steps", Columns: []string{"id"},
+					Rows: []DatabaseRow{{MemberID: "agy-root", Values: []DatabaseValue{{Type: "text", Value: "agy-root"}}}},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidateBlobs["members/agy-root/raw/agy-index-row.json"] = badRows
+			if _, err := Freeze(candidate, candidateBlobs); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Freeze accepted database %q: %v", badDB, err)
+			}
+			rawBytes := freezeFixture(t, candidate, candidateBlobs)
+			if _, err := Verify(rawBytes, blobOpener(candidateBlobs)); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Verify accepted database %q: %v", badDB, err)
+			}
+		})
+	}
+
+	for _, missingKind := range []string{KindRawMetadataRows, KindRawTranscript} {
+		t.Run("missing-"+missingKind, func(t *testing.T) {
+			candidate := cloneManifest(manifest)
+			candidate.CompleteBackupSHA256 = ""
+			candidateBlobs := cloneBlobMap(blobs)
+			kept := candidate.Artifacts[:0]
+			for _, item := range candidate.Artifacts {
+				if item.MemberID == "agy-child" && item.Kind == missingKind {
+					delete(candidateBlobs, item.LogicalName)
+					continue
+				}
+				kept = append(kept, item)
+			}
+			candidate.Artifacts = kept
+			if _, err := Freeze(candidate, candidateBlobs); !errors.Is(err, ErrIncomplete) {
+				t.Fatalf("Freeze without %s error = %v; want incomplete", missingKind, err)
+			}
+		})
+	}
+
+	for _, variant := range []struct{ agent, kind string }{{ArtifactSourceAgy, SourceSSH}, {"Agy", SourceLocal}} {
+		invalid := cloneManifest(manifest)
+		invalid.Source.Agent = variant.agent
+		invalid.Source.Kind = variant.kind
+		if err := Validate(invalid); err == nil {
+			t.Fatalf("accepted %+v", variant)
+		}
+		invalidBytes, err := json.Marshal(invalid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schemaValidationError(t, "schema.json", invalidBytes); err == nil {
+			t.Fatalf("schema accepted %+v", variant)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/centauri-ai/coslash/collector/internal/collector"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/pi"
 )
@@ -188,5 +189,55 @@ func TestUnsupportedGrokSynthesisOffersSupportedBackend(t *testing.T) {
 func TestGrokSourceLabel(t *testing.T) {
 	if got := sourceLabel("grok"); got != "Grok" {
 		t.Fatalf("sourceLabel(grok) = %q, want Grok", got)
+	}
+}
+
+func TestAgyDiagnosticsLabelExecutableAndRoot(t *testing.T) {
+	if got := sourceLabel(vendors.AgentAgy); got != "Antigravity" {
+		t.Fatalf("sourceLabel(agy) = %q, want Antigravity", got)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
+
+	wantDefaultRoot := filepath.Join(home, ".gemini", "antigravity-cli")
+	if got := agyRoot(home); got != wantDefaultRoot {
+		t.Fatalf("agyRoot(default) = %q, want %q", got, wantDefaultRoot)
+	}
+
+	binDir := t.TempDir()
+	exeName := "agy"
+	if runtime.GOOS == "windows" {
+		exeName = "agy.exe"
+	}
+	exePath := filepath.Join(binDir, exeName)
+	if err := os.WriteFile(exePath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+
+	source := collectSource(t.Context(), home, collector.SourceHealth{
+		Agent:    vendors.AgentAgy,
+		Entries:  1,
+		Sessions: 1,
+	}, false)
+	wantDisplayRoot := filepath.Join("~", ".gemini", "antigravity-cli")
+	if source.Label != "Antigravity" || source.Root != wantDisplayRoot || source.State != SourceOK ||
+		source.CLI.Name != "agy" || !source.CLI.Found || source.CLI.Path != exePath {
+		t.Fatalf("collectSource(agy) = %+v", source)
+	}
+
+	override := filepath.Join(t.TempDir(), "custom-agy")
+	t.Setenv("AGY_HOME", override)
+	if got := agyRoot(home); got != override {
+		t.Fatalf("agyRoot(AGY_HOME) = %q, want %q", got, override)
+	}
+	overrideSource := collectSource(t.Context(), home, collector.SourceHealth{
+		Agent:   vendors.AgentAgy,
+		Missing: true,
+	}, false)
+	if overrideSource.Root != override || overrideSource.State != SourceMissing {
+		t.Fatalf("collectSource(agy override) = %+v", overrideSource)
 	}
 }

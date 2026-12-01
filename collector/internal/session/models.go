@@ -62,14 +62,29 @@ func modelInfoFor(model string) (modelInfo, bool) {
 	if info, ok := models[key]; ok {
 		return info, true
 	}
+	bare := true
 	if _, unqualified, ok := strings.Cut(key, "/"); ok {
+		bare = false
 		key = unqualified
 		if info, ok := models[key]; ok {
 			return info, true
 		}
 	}
-	info, ok := models[releaseDateSuffix.ReplaceAllString(key, "")]
-	return info, ok
+	stripped := releaseDateSuffix.ReplaceAllString(key, "")
+	if info, ok := models[stripped]; ok {
+		return info, true
+	}
+	if bare && strings.HasPrefix(key, "gemini-") {
+		if info, ok := models["gemini/"+key]; ok {
+			return info, true
+		}
+		if stripped != key {
+			if info, ok := models["gemini/"+stripped]; ok {
+				return info, true
+			}
+		}
+	}
+	return modelInfo{}, false
 }
 
 func ContextWindowFor(model string) *int {

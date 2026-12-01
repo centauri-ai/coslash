@@ -289,6 +289,7 @@ var localAgents = []string{
 	vendors.AgentCursor,
 	vendors.AgentPi,
 	vendors.AgentGrok,
+	vendors.AgentAgy,
 }
 
 func validAgent(agent string) bool {

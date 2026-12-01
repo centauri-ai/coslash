@@ -170,3 +170,24 @@ func TestBuildStructuredDecisionsIncludesOnlyCitedClaims(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildRendersAgyVendorAndListPriceLabel(t *testing.T) {
+	cost := 1.25
+	got := Build(&session.Session{
+		Agent: "agy",
+		ID:    "agy-1",
+		Cost:  &cost,
+		Tokens: map[string]session.ModelTokens{
+			"gemini-4-carbon": {InputTokens: 1200, OutputTokens: 300},
+		},
+	})
+	for _, want := range []string{
+		"- Vendor: Antigravity",
+		"- Tokens: 2k",
+		"- Estimated cost at list API prices: ≈$1.25",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("handoff missing %q:\n%s", want, got)
+		}
+	}
+}
