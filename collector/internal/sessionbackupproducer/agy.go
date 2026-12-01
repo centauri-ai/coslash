@@ -47,10 +47,13 @@ var agyBackupIndexColumns = []string{
 }
 
 type agyRawMember struct {
-	id             string
-	parentID       string
-	battleID       string
-	indexRowJSON   []byte
+	id           string
+	parentID     string
+	battleID     string
+	indexRowJSON []byte
+	// invalid marks a row whose values cannot be encoded under the contract.
+	// It fails a capture only when the row belongs to the target family.
+	invalid        bool
 	transcriptPath string
 }
 
@@ -326,23 +329,16 @@ func loadAgyFamilyMembers(ctx context.Context, agyRoot, sessionID string) (map[s
 		return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
 	}
 
-	for id, row := range allRows {
-		tPath, _, pathErr := agy.VerifyTranscriptPath(agyRoot, id)
-		if pathErr != nil {
-			if errors.Is(pathErr, fs.ErrNotExist) {
-				if id == sessionID {
-					return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
-				}
-				// D-16: conversations without a transcript are skipped rather than uploaded index-only.
-				continue
-			}
-			if errors.Is(pathErr, vendors.ErrInvalidData) {
-				return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
-			}
-			return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
+	// Only the target conversation and its family are verified and encoded, so
+	// an unrelated conversation with a bad path or value cannot fail this backup.
+	if _, _, pathErr := agy.VerifyTranscriptPath(agyRoot, sessionID); pathErr != nil {
+		if errors.Is(pathErr, fs.ErrNotExist) {
+			return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
 		}
-		row.transcriptPath = tPath
-		allRows[id] = row
+		if errors.Is(pathErr, vendors.ErrInvalidData) {
+			return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
+		}
+		return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
 	}
 
 	families, err := agy.Families(ctx, agyRoot)
@@ -368,10 +364,38 @@ func loadAgyFamilyMembers(ctx context.Context, agyRoot, sessionID string) (map[s
 	familyMembers := make(map[string]agyRawMember, len(ids))
 	for _, id := range ids {
 		row, ok := allRows[id]
-		if !ok || row.transcriptPath == "" {
+		if !ok {
 			return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
 		}
+		if row.invalid {
+			return nil, nil, captureFailure(sessionbackupv1.ProblemInvalid, sessionbackupv1.KindRawMetadataRows, false)
+		}
+		tPath, _, pathErr := agy.VerifyTranscriptPath(agyRoot, id)
+		if pathErr != nil {
+			if errors.Is(pathErr, fs.ErrNotExist) {
+				return nil, nil, sourceMissing(sessionbackupv1.KindRawTranscript)
+			}
+			if errors.Is(pathErr, vendors.ErrInvalidData) {
+				return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
+			}
+			return nil, nil, captureFailure(sessionbackupv1.ProblemUnreadable, sessionbackupv1.KindRawTranscript, true)
+		}
+		row.transcriptPath = tPath
 		familyMembers[id] = row
+	}
+	// A child of a family member that the vendor left out (for example because
+	// its brain directory is a symlink) is rejected, not silently dropped; a
+	// child without a transcript is still skipped (D-16).
+	for id, row := range allRows {
+		if _, in := familyMembers[id]; in || row.parentID == "" {
+			continue
+		}
+		if _, parentIn := familyMembers[row.parentID]; !parentIn {
+			continue
+		}
+		if _, _, pathErr := agy.VerifyTranscriptPath(agyRoot, id); pathErr != nil && !errors.Is(pathErr, fs.ErrNotExist) {
+			return nil, nil, captureFailure(sessionbackupv1.ProblemUnattributable, sessionbackupv1.KindRawTranscript, false)
+		}
 	}
 	for id, member := range familyMembers {
 		if id != sessionID && member.parentID != "" {
@@ -450,10 +474,18 @@ func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMembe
 		}
 		values2 := make([]sessionbackupv1.DatabaseValue, 0, len(cols))
 		var id, parentID, battleID string
+		invalid := false
 		for i, col := range cols {
 			dbVal, valErr := agyDatabaseValue(values[i])
 			if valErr != nil {
-				return nil, valErr
+				invalid = true
+				// Keep reading the identity columns so the row can still be
+				// attributed; its values are never encoded.
+				if s, ok := values[i].(string); ok && utf8.ValidString(s) {
+					dbVal = sessionbackupv1.DatabaseValue{Type: "text", Value: s}
+				} else {
+					continue
+				}
 			}
 			values2 = append(values2, dbVal)
 			if dbVal.Type == "text" {
@@ -472,6 +504,10 @@ func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMembe
 		}
 		if parentID != "" && !agy.IsSafeID(parentID) {
 			parentID = ""
+		}
+		if invalid {
+			result[id] = agyRawMember{id: id, parentID: parentID, battleID: battleID, invalid: true}
+			continue
 		}
 		encoded, err := sessionbackupv1.FreezeDatabaseRows(sessionbackupv1.DatabaseRows{
 			Database: sessionbackupv1.AgyIndexDatabase,
