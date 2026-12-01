@@ -1,0 +1,61 @@
+package agy
+
+import (
+	"fmt"
+	"io/fs"
+
+	"github.com/centauri-ai/coslash/collector/internal/vendors"
+)
+
+// ParserVersion identifies the agy transcript and family assembly schema for ParseCache.
+const ParserVersion = "agy-1"
+
+type cachedTranscriptExtra struct {
+	SubagentCalls []subagentCall `json:"subagentCalls,omitempty"`
+	UnknownTypes  int            `json:"unknownTypes,omitempty"`
+	InTurn        bool           `json:"inTurn,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	LastReply     string         `json:"lastReply,omitempty"`
+}
+
+func transcriptFingerprint(id string, info fs.FileInfo) string {
+	return fmt.Sprintf("%s:%d:%d:%s", id, info.Size(), info.ModTime().UnixNano(), ParserVersion)
+}
+
+func transcriptCacheKey(id string, info fs.FileInfo) vendors.CacheKey {
+	return vendors.CacheKey{
+		Agent:       vendors.AgentAgy,
+		Identity:    id,
+		Version:     ParserVersion,
+		Fingerprint: transcriptFingerprint(id, info),
+	}
+}
+
+func lookupCachedConversation(key vendors.CacheKey) (*vendors.ParsedSession, cachedTranscriptExtra, bool) {
+	cache := vendors.ActiveParseCache()
+	if cache == nil {
+		return nil, cachedTranscriptExtra{}, false
+	}
+	payload, ok := cache.Lookup(key)
+	if !ok {
+		return nil, cachedTranscriptExtra{}, false
+	}
+	var extra cachedTranscriptExtra
+	parsed, err := vendors.DecodeParsedSession(payload, &extra)
+	if err != nil || parsed == nil || parsed.Session == nil {
+		return nil, cachedTranscriptExtra{}, false
+	}
+	return parsed, extra, true
+}
+
+func storeCachedConversation(key vendors.CacheKey, parsed *vendors.ParsedSession, extra cachedTranscriptExtra) {
+	cache := vendors.ActiveParseCache()
+	if cache == nil {
+		return
+	}
+	payload, err := vendors.EncodeParsedSession(parsed, extra)
+	if err != nil {
+		return
+	}
+	_ = cache.Store(key, payload)
+}
