@@ -301,6 +301,7 @@ const VENDORS = {
   cursor: { label: 'Cursor', mono: 'CU', fg: 'text-cursor', bg: 'bg-cursor-bg' },
   pi: { label: 'Pi', mono: 'PI', fg: 'text-pi', bg: 'bg-pi-bg' },
   grok: { label: 'Grok', mono: 'GK', fg: 'text-grok', bg: 'bg-grok-bg' },
+  agy: { label: 'Antigravity', mono: 'AG', fg: 'text-agy', bg: 'bg-agy-bg' },
 } satisfies Record<string, Vendor>;
 
 export type VendorKey = keyof typeof VENDORS;
@@ -312,6 +313,7 @@ const VENDOR_KEYS = [
   'cursor',
   'pi',
   'grok',
+  'agy',
 ] as const satisfies readonly VendorKey[];
 
 export function getSessionVendors(sessions: readonly Pick<Session, 'agent'>[]): VendorKey[] {
@@ -379,6 +381,7 @@ const MODALITIES: Record<string, string> = {
   'grok-cli': 'CLI',
   'grok-headless': 'Headless',
   'grok-subagent': 'Subagent',
+  'agy-cli': 'CLI',
   'sdk-cli': 'Autonomous',
   'sdk-ts': 'Autonomous',
   'sdk-py': 'Autonomous',
@@ -424,6 +427,7 @@ export function resumeDisabledHint(
   remoteLaunchable = false,
   remoteLaunchHint?: string,
 ): string | undefined {
+  if (session.agent === 'agy') return 'Launch is unsupported for Antigravity sessions';
   if (session.agent === 'pi') {
     if (!isLocalSession(session)) return 'Pi launch is available locally only';
     if (!session.cwd) return 'This session has no usable working directory';
@@ -457,6 +461,7 @@ export function resumeDisabledHint(
 export function canResumeSession(
   session: Pick<Session, 'sourceId' | 'agent'> & Partial<Pick<Session, 'entrypoint'>>,
 ): boolean {
+  if (session.agent === 'agy') return false;
   if (session.agent === 'pi') return isLocalSession(session);
   if (!isLocalSession(session) || session.agent !== 'cursor') return true;
   return session.entrypoint === 'cursor-cli';
@@ -465,6 +470,7 @@ export function canResumeSession(
 export function freshLaunchDisabledHint(
   session: Pick<Session, 'sourceId' | 'agent'> & Partial<Pick<Session, 'entrypoint' | 'cwd'>>,
 ): string | undefined {
+  if (session.agent === 'agy') return 'Launch is unsupported for Antigravity sessions';
   if (session.agent === 'pi') {
     if (!isLocalSession(session)) return 'Pi launch is available locally only';
     return session.cwd ? undefined : 'This session has no usable working directory';
@@ -481,6 +487,7 @@ export function resumeDisabled(
     Partial<Pick<Session, 'status' | 'agent'>>,
   disabledHint?: string,
 ): boolean {
+  if (session.agent === 'agy') return true;
   if (session.agent === 'pi' && !isLocalSession(session)) return true;
   return isLocalSession(session)
     ? disabledHint != null

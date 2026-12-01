@@ -15,8 +15,9 @@ If the user means the current session, resolve it from the host:
 | Cursor CLI | `coslash sessions --agent cursor --recent 20 --json` |
 | Pi | `coslash sessions --agent pi --recent 20 --json` |
 | Grok | `coslash sessions --agent grok --recent 20 --json` |
+| Antigravity | `coslash sessions --agent agy --recent 20 --json` |
 
-Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash review <agent>:<session> --with claude|codex|opencode|cursor|pi|grok` with that selector and the user's reviewer. If the user did not specify a reviewer, ask which one to use; do not choose or fall back automatically.
+Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash review <agent>:<session> --with claude|codex|opencode|cursor|pi|grok` with that selector and the user's reviewer. Antigravity (`agy`) sessions can be reviewed, but `agy` is not a `--with` launch target. If the user did not specify a reviewer, ask which one to use; do not choose or fall back automatically.
 
 After starting a review, run `coslash review status <agent>:<session> --json` with the same selector to check its progress. While the status is `pending`, retry at reasonable intervals if the user wants the outcome. Report the `result` when it is `completed` or the `error` when it is `failed`. If the app restarts or its 100-result history evicts an old review, status is lost; a `review not found` response does not prove that the review failed.
 

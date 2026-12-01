@@ -7,6 +7,7 @@ import {
   freshLaunchDisabledHint,
   getModality,
   getSessionVendors,
+  getVendor,
   LOCAL_SOURCE_ID,
   resolveGoal,
   resumeDisabled,
@@ -45,6 +46,23 @@ describe('getModality', () => {
     expect(getModality('grok-cli')).toBe('CLI');
     expect(getModality('grok-headless')).toBe('Headless');
     expect(getModality('grok-subagent')).toBe('Subagent');
+    expect(getModality('agy-cli')).toBe('CLI');
+    expect(getModality('cli', 'agy')).toBe('Interactive');
+  });
+});
+
+describe('getVendor', () => {
+  it('resolves Antigravity vendor metadata and falls back for unknown agents', () => {
+    expect(getVendor('agy')).toEqual({
+      label: 'Antigravity',
+      mono: 'AG',
+      fg: 'text-agy',
+      bg: 'bg-agy-bg',
+    });
+    expect(getVendor('unknown-vendor')).toMatchObject({
+      label: 'unknown-vendor',
+      mono: '??',
+    });
   });
 });
 
@@ -62,6 +80,10 @@ describe('getSessionVendors', () => {
 
   it('includes Grok when a Grok session is loaded', () => {
     expect(getSessionVendors([{ agent: 'grok' }])).toEqual(['grok']);
+  });
+
+  it('includes Antigravity when an agy session is loaded', () => {
+    expect(getSessionVendors([{ agent: 'agy' }, { agent: 'claude' }])).toEqual(['claude', 'agy']);
   });
 });
 
@@ -395,6 +417,28 @@ describe('freshLaunchDisabledHint', () => {
         cwd: '',
       }),
     ).toBe('This session has no usable working directory');
+  });
+
+  it('never offers launch or resume for Antigravity sessions', () => {
+    const localAgy = {
+      sourceId: LOCAL_SOURCE_ID,
+      agent: 'agy',
+      entrypoint: 'cli',
+      cwd: '/workspace/repo',
+      status: null,
+      displayStale: false,
+      launchable: true,
+    };
+    const remoteAgy = { ...localAgy, sourceId: 'r_0123456789abcdef' };
+
+    expect(canResumeSession(localAgy)).toBe(false);
+    expect(canResumeSession(remoteAgy)).toBe(false);
+    expect(resumeDisabled(localAgy)).toBe(true);
+    expect(resumeDisabled(remoteAgy)).toBe(true);
+    expect(resumeDisabledHint(localAgy)).toContain('unsupported');
+    expect(resumeDisabledHint(remoteAgy, true)).toContain('unsupported');
+    expect(freshLaunchDisabledHint(localAgy)).toContain('unsupported');
+    expect(freshLaunchDisabledHint(remoteAgy)).toContain('unsupported');
   });
 });
 

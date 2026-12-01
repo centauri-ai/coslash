@@ -15,8 +15,9 @@ If the user means the current session, resolve it from the host:
 | Cursor CLI | `coslash sessions --agent cursor --recent 20 --json` |
 | Pi | `coslash sessions --agent pi --recent 20 --json` |
 | Grok | `coslash sessions --agent grok --recent 20 --json` |
+| Antigravity | `coslash sessions --agent agy --recent 20 --json` |
 
-Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash send <agent>:<session> --to claude|codex|opencode|cursor|pi|grok [--access read-only|workspace-write] [--] [message]` with the selected `selector`, the user's target, and optional message. The message is the task that the user gives to the target agent, for example "do an analysis". Pass the message as one quoted argument. For Cursor, the CLI copies the handoff and task to the clipboard and opens Cursor CLI; tell the user to paste them there.
+Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash send <agent>:<session> --to claude|codex|opencode|cursor|pi|grok [--access read-only|workspace-write] [--] [message]` with the selected `selector`, the user's target, and optional message. Antigravity (`agy`) can be a source session, not a `--to` launch target. The message is the task that the user gives to the target agent, for example "do an analysis". Pass the message as one quoted argument. For Cursor, the CLI copies the handoff and task to the clipboard and opens Cursor CLI; tell the user to paste them there.
 
 On Linux, sends support Claude and Codex and require an explicit task. The command
 waits for the result; keep Local running until it finishes. Use

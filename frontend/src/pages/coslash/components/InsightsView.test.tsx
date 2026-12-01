@@ -218,3 +218,25 @@ it('labels combined known subtotal when coding alone has unpriced usage', () => 
   expect(unavailable).toContain('Unavailable');
   expect(unavailable).not.toContain('Combined known subtotal');
 });
+
+it('renders Antigravity with the --agy colour token in Agents used', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 9, 2));
+  vi.mocked(useSynthesisCosts).mockReturnValue({
+    data: null,
+    isLoading: false,
+    error: null,
+    retry: () => {},
+    refresh: () => {},
+  });
+  const markup = render([
+    makeSession({
+      id: 'agy-1',
+      logicalSessionId: 'local:agy:agy-1',
+      agent: 'agy',
+      mtime: new Date(2026, 9, 1).getTime(),
+    }),
+  ]);
+  expect(markup).toContain('Antigravity');
+  expect(markup).toContain('var(--agy)');
+});

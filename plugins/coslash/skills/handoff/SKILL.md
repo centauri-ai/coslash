@@ -15,8 +15,9 @@ If the user means the current session, resolve it from the host:
 | Cursor CLI | `coslash sessions --agent cursor --recent 20 --json` |
 | Pi | `coslash sessions --agent pi --recent 20 --json` |
 | Grok | `coslash sessions --agent grok --recent 20 --json` |
+| Antigravity | `coslash sessions --agent agy --recent 20 --json` |
 
-Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash handoff <agent>:<session>`.
+Use a returned `selector` only when it uniquely identifies the intended session; if multiple sessions could match, ask the user to choose. Do not assume the newest session is current. For a named session, use the `selector` returned by `coslash sessions [query] --json`. Then run `coslash handoff <agent>:<session>`. Antigravity (`agy`) sessions can be handoff sources, not launch targets.
 
 Use the `coslash` executable found on `PATH` and preserve the inherited `COSLASH_HOME`. Do not substitute a repository-relative binary or `go run` unless the user explicitly asks to test a source build.
 
