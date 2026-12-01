@@ -291,19 +291,7 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 	if request.Reviewer == vendors.AgentGrok && request.SSHAlias != "" {
 		return "", errors.New("launch: remote Grok review is unsupported")
 	}
-	var remoteDestination settings.SSHDestination
-	run := localGitSnapshotRunner(workingDirectory)
-	if request.SSHAlias != "" {
-		destination, err := settings.ParseSSHDestination(request.SSHAlias)
-		if err != nil {
-			return "", err
-		}
-		remoteDestination = destination
-		if run, err = remoteGitSnapshotRunner(ctx, destination, workingDirectory, request.CommitSHAs); err != nil {
-			return "", err
-		}
-	}
-	snapshot, err := reviewGitSnapshot(ctx, request.CommitSHAs, run)
+	snapshot, err := ReviewSnapshot(ctx, request.SSHAlias, workingDirectory, request.CommitSHAs)
 	if err != nil {
 		return "", err
 	}
@@ -335,8 +323,14 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 		spec.env = append(spec.env, "CURSOR_DATA_DIR="+scratch)
 	}
 	bin, args := spec.bin, spec.args
+	var remoteDestination settings.SSHDestination
 	var remoteMarker string
 	if request.SSHAlias != "" {
+		destination, err := settings.ParseSSHDestination(request.SSHAlias)
+		if err != nil {
+			return "", err
+		}
+		remoteDestination = destination
 		remoteMarker = "/tmp/coslash-review-" + rand.Text()
 		remoteCommand := `PATH="$HOME/.local/bin:$PATH"; export PATH; `
 		if request.Reviewer == vendors.AgentClaude {
@@ -348,7 +342,7 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 		remoteCommand += `trap 'rm -f "$marker"' EXIT; `
 		remoteCommand += shellJoin(append([]string{bin}, args...)...) + ` <&0 & child=$!; wait "$child"`
 		bin = "ssh"
-		args, err = remoteReviewSSHArgs(remoteDestination, remoteCommand)
+		args, err = remoteReviewSSHArgs(destination, remoteCommand)
 		if err != nil {
 			return "", err
 		}

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +248,25 @@ func TestReviewGitSnapshotOmitsOldestWorkWhenOversized(t *testing.T) {
 	}
 }
 
+func TestReviewGitSnapshotListsOnlyNewestCommits(t *testing.T) {
+	var shas []string
+	for index := range maxReviewSnapshotCommits + 2 {
+		shas = append(shas, fmt.Sprintf("%040x", index))
+	}
+	ran := 0
+	snapshot, err := reviewGitSnapshot(context.Background(), shas, func(context.Context, int, []string, int) (string, bool, bool) {
+		ran++
+		return "change\n", false, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran != 3+maxReviewSnapshotCommits || strings.Contains(snapshot, shas[1]+":") || !strings.Contains(snapshot, shas[2]+":") ||
+		!strings.Contains(snapshot, "\n2 older session commits "+reviewSnapshotLimitMark+"END UNTRUSTED WORKTREE DATA\n") {
+		t.Fatalf("ran %d commands; snapshot tail: %s", ran, snapshot[len(snapshot)-300:])
+	}
+}
+
 func TestRemoteReviewSnapshotRunsGitOnRemoteHost(t *testing.T) {
 	sha := strings.Repeat("cd", 20)
 	original := reviewCommandContext
@@ -260,7 +280,9 @@ func TestRemoteReviewSnapshotRunsGitOnRemoteHost(t *testing.T) {
 		commands = append(commands, script)
 		output := ""
 		if marker := regexp.MustCompile(`coslash-snapshot-[A-Za-z0-9]+`).FindString(script); marker != "" {
-			output = " M remote.go\n" + "\n" + marker + " 0\n" + "\n" + marker + " 0\n" + "+remote unstaged\n" + "\n" + marker + " 0\n" + "+remote commit\n" + "\n" + marker + " 0\n"
+			for _, body := range []string{" M remote.go\n", "", "+remote unstaged\n", "+remote commit\n"} {
+				output += body + "\n" + marker + " 0 " + strconv.Itoa(len(body)) + "\n"
+			}
 		} else {
 			output = "remote review"
 		}
@@ -274,7 +296,8 @@ func TestRemoteReviewSnapshotRunsGitOnRemoteHost(t *testing.T) {
 	if err != nil || result != "remote review" || len(commands) != 2 {
 		t.Fatalf("result=%q err=%v commands=%q", result, err, commands)
 	}
-	if want := "cd '/remote/repo' || exit 1; GIT_OPTIONAL_LOCKS=0; export GIT_OPTIONAL_LOCKS; 'git' '-c' 'core.fsmonitor=false' 'status'"; !strings.HasPrefix(commands[0], want) ||
+	if want := "cd '/remote/repo' || exit 1; GIT_OPTIONAL_LOCKS=0; export GIT_OPTIONAL_LOCKS; "; !strings.HasPrefix(commands[0], want) ||
+		!strings.Contains(commands[0], `{ 'git' '-c' 'core.fsmonitor=false' 'status' '--short' '--untracked-files=all' 2>/dev/null; echo "$?" >"$d/s"; } | head -c "$((r + 1))"`) ||
 		!strings.Contains(commands[0], "'show' '--stat' '--patch' '--no-ext-diff' '--no-textconv' '"+sha+"'") {
 		t.Fatalf("snapshot command = %q", commands[0])
 	}
