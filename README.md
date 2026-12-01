@@ -89,9 +89,13 @@ coslash review claude:<session-id> --with codex      # read-only review of the s
 ```
 
 `send` gives the other agent the handoff and your task, and it works in the session's
-repository with its own tools. `review` runs a read-only reviewer on the session's
-commits and uncommitted changes. Inside Claude Code or Codex, leave out the session ID to
-use the current session, for example `coslash send --to codex -- "Finish the open items"`.
+repository with its own tools. `review` gives a read-only reviewer the session context
+and repository access. Its prompt includes recorded file edits and commit references.
+Local OpenCode, Cursor, Pi, and Grok reviews also get a bounded snapshot of status and
+staged and unstaged diffs; it has no commit diffs. Claude Code and Codex get no appended
+Git snapshot. See the [command reference](docs/agents.md#command-reference) for details.
+Inside Claude Code or Codex, leave out the session ID to use the current session, for
+example `coslash send --to codex -- "Finish the open items"`.
 
 ## Your data
 
