@@ -5,13 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,8 +26,6 @@ import (
 )
 
 const (
-	agentAgy            = "agy"
-	agyStubError        = "agy: vendor assembly not implemented yet"
 	maxProbeWorkers     = 8
 	windowContextBuffer = 24 * time.Hour
 )
@@ -71,9 +66,9 @@ var vendorSources = func() []vendorSource {
 			health:     grok.Health,
 		},
 		{
-			name: agentAgy, collect: agy.Collect, loadFacts: agyLoadFacts,
-			loadFamily: agyLoadFamily,
-			health:     agyHealth,
+			name: vendors.AgentAgy, collect: agy.Collect, loadFacts: agy.GetSessionFacts,
+			loadFamily: agy.GetSessionFamily,
+			health:     agy.Health,
 		},
 	}
 	if vendors.PiCollectionSupported() {
@@ -134,57 +129,6 @@ func LoadVendorFamily(ctx context.Context, agent, id string) ([]*vendors.ParsedS
 		return parsed, metadata, nil
 	}
 	return nil, vendors.EmptySessionMetadata(), nil
-}
-
-func agyLoadFacts(ctx context.Context, id string) (*vendors.ParsedSession, error) {
-	parsed, err := agy.GetSessionFacts(ctx, id)
-	if err != nil && err.Error() == agyStubError {
-		return nil, nil
-	}
-	return parsed, err
-}
-
-func agyLoadFamily(ctx context.Context, id string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
-	parsed, metadata, err := agy.GetSessionFamily(ctx, id)
-	if err != nil && err.Error() == agyStubError {
-		return nil, vendors.EmptySessionMetadata(), nil
-	}
-	return parsed, metadata, err
-}
-
-func agyRootPath() (string, error) {
-	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
-		return filepath.Clean(override), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".gemini", "antigravity-cli"), nil
-}
-
-func agyHealth(ctx context.Context) vendors.SourceHealth {
-	if err := ctx.Err(); err != nil {
-		return vendors.SourceHealth{Agent: agentAgy, Err: err}
-	}
-	root, err := agyRootPath()
-	if err != nil {
-		return vendors.SourceHealth{Agent: agentAgy, Err: err}
-	}
-	info, err := os.Lstat(root)
-	if err == nil && info.Mode()&os.ModeSymlink != 0 {
-		info, err = os.Stat(root)
-	}
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return vendors.SourceHealth{Agent: agentAgy, Root: root, Missing: true}
-		}
-		return vendors.SourceHealth{Agent: agentAgy, Root: root, Err: err}
-	}
-	if !info.IsDir() {
-		return vendors.SourceHealth{Agent: agentAgy, Root: root, Missing: true}
-	}
-	return vendors.SourceHealth{Agent: agentAgy, Root: root}
 }
 
 type SourceHealth = vendors.SourceHealth
@@ -838,7 +782,7 @@ func remoteInputs(collections map[string]vendors.RemoteCollection, includeLocalA
 	metadata := map[string]*vendors.SessionMetadata{}
 	agents := []string{vendors.AgentClaude, vendors.AgentCodex, vendors.AgentCursor, vendors.AgentOpenCode}
 	if includeLocalAgents {
-		agents = append(agents, vendors.AgentGrok, vendors.AgentPi, agentAgy)
+		agents = append(agents, vendors.AgentGrok, vendors.AgentPi, vendors.AgentAgy)
 	}
 	for _, agent := range agents {
 		collection, ok := collections[agent]
@@ -868,6 +812,9 @@ func belongsToRoot(item *vendors.ParsedSession, byKey map[sessionKey]*vendors.Pa
 }
 
 func linkSpawnDigest(ctx context.Context, parent *session.Session, spawnKey string, subagent session.Subagent) error {
+	if spawnKey == "" {
+		return nil
+	}
 	claimed := -1
 	for index, entry := range parent.Digest {
 		if err := ctx.Err(); err != nil {

@@ -281,8 +281,8 @@ func TestAsmSkipsConversationWithoutTranscript(t *testing.T) {
 			t.Fatalf("index-only conversation %s must not be returned", indexOnlyID)
 		}
 	}
-	if got := LastDiagnostics().SkippedNoTranscript; got != 1 {
-		t.Fatalf("SkippedNoTranscript = %d, want 1", got)
+	if h := Health(ctx); h.SkippedTotal != 1 {
+		t.Fatalf("Health(ctx).SkippedTotal = %d, want 1", h.SkippedTotal)
 	}
 }
 
@@ -361,6 +361,9 @@ func TestAsmKilledNotMappedToStopped(t *testing.T) {
 	if parsed[0].Stopped {
 		t.Fatalf("Stopped must not be set from index row killed flag")
 	}
+	if parsed[0].InTurn {
+		t.Fatalf("killed placeholder must not stay InTurn")
+	}
 	if parsed[0].StatusHint == nil || *parsed[0].StatusHint != "idle" {
 		t.Fatalf("StatusHint = %v, want idle", parsed[0].StatusHint)
 	}
@@ -394,7 +397,7 @@ func TestAsmCollect500SecondScanUnder200ms(t *testing.T) {
 	if got := counter.transcriptOpens.Load(); got != 0 {
 		t.Fatalf("second scan opened %d transcripts, want 0", got)
 	}
-	if elapsed >= 200*time.Millisecond {
+	if !testing.Short() && !raceEnabled && elapsed >= 200*time.Millisecond {
 		t.Fatalf("second scan of 500 sessions took %v, want < 200ms", elapsed)
 	}
 }
@@ -527,4 +530,325 @@ func asmBuildSyntheticStore(tb testing.TB, count int) string {
 		tb.Fatal(err)
 	}
 	return home
+}
+
+func asmInsertFullRow(t testing.TB, dbPath, id, title, parentID, agentName, battleID, lastMod string, notFullyIdle, killed int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO conversation_summaries (
+		conversation_id, title, preview, step_count, last_modified_time, workspace_uris,
+		status, source, project_id, agent_name, parent_conversation_id, nesting_depth,
+		battle_id, winning_conversation_id, not_fully_idle, killed,
+		last_user_input_time, last_user_input_step_index, app_data_dir, raw_summary, group_id
+	) VALUES (?, ?, '', 1, ?, '["file:///home/dev/repo"]',
+		'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', ?, ?, 0,
+		?, '', ?, ?, ?, 0, 'antigravity-cli', NULL, '')`,
+		id, title, lastMod, agentName, parentID, battleID, notFullyIdle, killed, lastMod)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func asmWriteTranscript(t testing.TB, root, id, content string, modTime time.Time) {
+	t.Helper()
+	tPath := transcriptPath(root, id)
+	if err := os.MkdirAll(filepath.Dir(tPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !modTime.IsZero() {
+		_ = os.Chtimes(tPath, modTime, modTime)
+	}
+}
+
+func TestAsmParentCyclesMissingParentsAndOrphans(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	root := storeDir(home)
+	dbPath := indexDBPath(root)
+	ctx := context.Background()
+
+	mod := time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC)
+	validStep := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T01:00:00Z","content":"<USER_REQUEST>\nHello cycle\n</USER_REQUEST>"}` + "\n"
+
+	// 2-node parent cycle (cycle-b <-> cycle-a) plus cycle-c pointing into cycle-b.
+	asmInsertFullRow(t, dbPath, "cycle-b", "Node B", "cycle-a", "", "", "2026-12-01 01:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, "cycle-a", "Node A", "cycle-b", "", "", "2026-12-01 01:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, "cycle-c", "Node C", "cycle-b", "", "", "2026-12-01 01:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, root, "cycle-b", validStep, mod)
+	asmWriteTranscript(t, root, "cycle-a", validStep, mod)
+	asmWriteTranscript(t, root, "cycle-c", validStep, mod)
+
+	// Child referencing a missing parent -> becomes its own root family.
+	asmInsertFullRow(t, dbPath, "missing-parent-child", "Orphaned child", "non-existent-parent", "research", "", "2026-12-01 01:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, root, "missing-parent-child", validStep, mod)
+
+	// Unindexed transcript directory on disk -> ignored.
+	asmWriteTranscript(t, root, "unindexed-disk-orphan", validStep, mod)
+
+	fams, err := Families(ctx, root)
+	if err != nil {
+		t.Fatalf("Families: %v", err)
+	}
+	if len(fams) != 2 {
+		t.Fatalf("len(fams) = %d, want 2: %+v", len(fams), fams)
+	}
+	if fams[0].ID != "cycle-a" || fams[0].MemberIDs[0] != "cycle-a" || len(fams[0].MemberIDs) != 3 {
+		t.Fatalf("cycle family = %+v, want root cycle-a with 3 members", fams[0])
+	}
+	if fams[1].ID != "missing-parent-child" || len(fams[1].MemberIDs) != 1 || fams[1].MemberIDs[0] != "missing-parent-child" {
+		t.Fatalf("missing-parent family = %+v", fams[1])
+	}
+
+	parsed, _, err := Collect(ctx, 0)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(parsed) != 4 {
+		t.Fatalf("len(parsed) = %d, want 4", len(parsed))
+	}
+	facts, err := GetSessionFacts(ctx, "cycle-a")
+	if err != nil || facts == nil || facts.ParentID != "" {
+		t.Fatalf("GetSessionFacts(cycle-a) = %+v, err=%v", facts, err)
+	}
+}
+
+func TestAsmBattleRootByTranscriptStartTimeAndOwnBattleID(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	root := storeDir(home)
+	dbPath := indexDBPath(root)
+	ctx := context.Background()
+
+	mod := time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
+	// Lexically larger ID starts earlier -> must win battle root.
+	earlyID := "5ca1ab1e-0000-4000-8000-000000000009"
+	lateID := "5ca1ab1e-0000-4000-8000-000000000001"
+	earlyTranscript := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T01:00:01Z","content":"<USER_REQUEST>\nBattle prompt\n</USER_REQUEST>"}` + "\n"
+	lateTranscript := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T01:00:10Z","content":"<USER_REQUEST>\nBattle prompt\n</USER_REQUEST>"}` + "\n"
+
+	asmInsertFullRow(t, dbPath, lateID, "Battle Late", "", "", "battle-time", "2026-12-01 02:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, earlyID, "Battle Early", "", "", "battle-time", "2026-12-01 02:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, root, lateID, lateTranscript, mod)
+	asmWriteTranscript(t, root, earlyID, earlyTranscript, mod)
+
+	// Entry with its own battle_id distinct from parent uses its own battle_id.
+	asmInsertFullRow(t, dbPath, "parent-b1", "Parent B1", "", "", "battle-1", "2026-12-01 02:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, "child-own-b2", "Child Own B2", "parent-b1", "", "battle-2", "2026-12-01 02:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, "peer-b2", "Peer B2", "", "", "battle-2", "2026-12-01 02:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, root, "parent-b1", lateTranscript, mod)
+	asmWriteTranscript(t, root, "child-own-b2", lateTranscript, mod)
+	asmWriteTranscript(t, root, "peer-b2", earlyTranscript, mod)
+
+	fams, err := Families(ctx, root)
+	if err != nil {
+		t.Fatalf("Families: %v", err)
+	}
+	byBattle := map[string]Family{}
+	for _, f := range fams {
+		byBattle[f.BattleID] = f
+	}
+	bTime, ok := byBattle["battle-time"]
+	if !ok || bTime.ID != earlyID || bTime.MemberIDs[0] != earlyID {
+		t.Fatalf("battle-time family = %+v, want root %s", bTime, earlyID)
+	}
+	b2, ok := byBattle["battle-2"]
+	if !ok || b2.ID != "peer-b2" || len(b2.MemberIDs) != 2 {
+		t.Fatalf("battle-2 family = %+v, want root peer-b2 with child-own-b2", b2)
+	}
+}
+
+func TestAsmSameTypeSubagentsMatchedInCreationOrder(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	root := storeDir(home)
+	dbPath := indexDBPath(root)
+	ctx := context.Background()
+
+	mod := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	parentID := "10000000-0000-4000-8000-000000000000"
+	// First created child has lexically larger UUID; second created child has lexically smaller UUID.
+	firstChildID := "ffffffff-0000-4000-8000-000000000001"
+	secondChildID := "00000000-0000-4000-8000-000000000002"
+
+	parentTranscript := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T03:00:00Z","content":"<USER_REQUEST>\nRun two researchers\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T03:00:01Z","model":"gemini-4-carbon-medium","input_tokens":100,"output_tokens":20,"tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"research","Prompt":"First research task","Role":"First Researcher"}},{"name":"invoke_subagent","args":{"TypeName":"research","Prompt":"Second research task","Role":"Second Researcher"}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-01T03:00:10Z","content":"First done"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-01T03:00:11Z","content":"Second done"}`,
+	}, "\n") + "\n"
+	firstChildTranscript := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T03:00:02Z","model":"gemini-4-carbon-medium","input_tokens":50,"output_tokens":10,"content":"First child result"}` + "\n"
+	secondChildTranscript := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T03:00:05Z","model":"gemini-4-carbon-medium","input_tokens":50,"output_tokens":10,"content":"Second child result"}` + "\n"
+
+	asmInsertFullRow(t, dbPath, parentID, "Parent", "", "", "", "2026-12-01 03:00:12+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, firstChildID, "", parentID, "research", "", "2026-12-01 03:00:03+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, secondChildID, "", parentID, "research", "", "2026-12-01 03:00:06+00:00", 0, 0)
+	asmWriteTranscript(t, root, parentID, parentTranscript, mod)
+	asmWriteTranscript(t, root, firstChildID, firstChildTranscript, mod)
+	asmWriteTranscript(t, root, secondChildID, secondChildTranscript, mod)
+
+	facts, err := GetSessionFacts(ctx, parentID)
+	if err != nil || facts == nil {
+		t.Fatalf("GetSessionFacts: %+v, err=%v", facts, err)
+	}
+	bySubID := map[string]string{}
+	for _, sub := range facts.Session.Subagents {
+		bySubID[sub.ID] = sub.Task
+	}
+	if bySubID[firstChildID] != "First research task" {
+		t.Fatalf("first created child (%s) task = %q, want %q", firstChildID, bySubID[firstChildID], "First research task")
+	}
+	if bySubID[secondChildID] != "Second research task" {
+		t.Fatalf("second created child (%s) task = %q, want %q", secondChildID, bySubID[secondChildID], "Second research task")
+	}
+}
+
+func TestAsmLiveRunningToolsAndInteractiveStatus(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	root := storeDir(home)
+
+	now := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)
+	unpairedTranscript := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T03:50:00Z","content":"<USER_REQUEST>\nRun tool\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T03:50:01Z","model":"gemini-4-carbon-medium","input_tokens":100,"output_tokens":20,"tool_calls":[{"name":"run_command","args":{"CommandLine":"sleep 60","toolSummary":"Sleep"}}]}`,
+	}, "\n") + "\n"
+	asmWriteTranscript(t, root, "live-unpaired", unpairedTranscript, now)
+	tPath := transcriptPath(root, "live-unpaired")
+	info, err := os.Stat(tPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := indexRow{
+		ID:            "live-unpaired",
+		WorkspaceURIs: []string{"file:///home/dev/repo"},
+		LastModified:  now.Add(-10 * time.Minute),
+	}
+
+	// Verify parseTranscript with live=true marks EOF unpaired calls InFlight, not Cancelled.
+	f, err := os.Open(tPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trLive, err := parseTranscript(f, true)
+	_ = f.Close()
+	if err != nil || len(trLive.Tools) != 1 || !trLive.Tools[0].InFlight || trLive.Tools[0].Cancelled {
+		t.Fatalf("live parseTranscript tools = %+v, err=%v", trLive.Tools, err)
+	}
+
+	// Verify applyConversationOverlay with live=true uses Live="interactive" and LiveStatus:
+	// 1. With EOF unpaired tools in flight -> InTurn=true, Live="interactive", Status="busy".
+	meta := vendors.EmptySessionMetadata()
+	pm, _, ok := parseConversation(root, row, info, now, meta)
+	if !ok {
+		t.Fatal("parseConversation failed")
+	}
+	applyConversationOverlay(pm.parsed, &pm.extra, row, info, tPath, true, now, meta)
+	if !pm.parsed.InTurn {
+		t.Fatal("expected InTurn=true when live session has unpaired tool call at EOF")
+	}
+	if enr := meta.Lookup("live-unpaired"); enr == nil || enr.Live != "interactive" {
+		t.Fatalf("Live = %+v, want interactive", enr)
+	}
+	if pm.parsed.Session.Status == nil || *pm.parsed.Session.Status != "busy" {
+		t.Fatalf("Status = %v, want busy", pm.parsed.Session.Status)
+	}
+
+	// 2. Settled turn (no unpaired tools) with stale activity and lock held -> InTurn=false, Live="interactive", Status="idle".
+	settledTranscript := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T03:50:00Z","content":"<USER_REQUEST>\nDone prompt\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T03:50:01Z","model":"gemini-4-carbon-medium","input_tokens":100,"output_tokens":20,"content":"All done."}`,
+	}, "\n") + "\n"
+	asmWriteTranscript(t, root, "live-settled", settledTranscript, now.Add(-10*time.Minute))
+	settledPath := transcriptPath(root, "live-settled")
+	settledInfo, err := os.Stat(settledPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settledRow := indexRow{
+		ID:           "live-settled",
+		LastModified: now.Add(-10 * time.Minute),
+	}
+	metaSettled := vendors.EmptySessionMetadata()
+	pmSettled, _, ok := parseConversation(root, settledRow, settledInfo, now, metaSettled)
+	if !ok {
+		t.Fatal("parseConversation(live-settled) failed")
+	}
+	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, settledRow, settledInfo, settledPath, true, now, metaSettled)
+	if pmSettled.parsed.InTurn {
+		t.Fatal("settled live conversation must have InTurn=false")
+	}
+	if enr := metaSettled.Lookup("live-settled"); enr == nil || enr.Live != "interactive" {
+		t.Fatalf("Live = %+v, want interactive", enr)
+	}
+	if pmSettled.parsed.Session.Status == nil || *pmSettled.parsed.Session.Status != "idle" {
+		t.Fatalf("stale settled live Status = %v, want idle", pmSettled.parsed.Session.Status)
+	}
+	// Within 2m activity window -> LiveStatus decides "busy".
+	recentNow := time.Date(2026, 12, 1, 3, 51, 0, 0, time.UTC)
+	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, settledRow, settledInfo, settledPath, true, recentNow, metaSettled)
+	if pmSettled.parsed.Session.Status == nil || *pmSettled.parsed.Session.Status != "busy" {
+		t.Fatalf("recent settled live Status = %v, want busy", pmSettled.parsed.Session.Status)
+	}
+}
+
+func TestAsmCollectSinceSkipsOldFamiliesBeforeParsing(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	root := storeDir(home)
+	dbPath := indexDBPath(root)
+	ctx := context.Background()
+
+	oldTime := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
+	step := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-20T00:00:00Z","content":"<USER_REQUEST>\nPrompt\n</USER_REQUEST>"}` + "\n"
+
+	asmInsertFullRow(t, dbPath, "old-conv", "Old", "", "", "", "2026-11-20 00:00:00+00:00", 0, 0)
+	asmInsertFullRow(t, dbPath, "new-conv", "New", "", "", "", "2026-12-01 05:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, root, "old-conv", step, oldTime)
+	asmWriteTranscript(t, root, "new-conv", step, newTime)
+
+	counter := &asmCountingReadSource{base: vendors.LocalReadSource}
+	restore := setReadSourceForTest(counter)
+	t.Cleanup(restore)
+
+	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	parsed, _, err := Collect(ctx, since)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(parsed) != 1 || parsed[0].Session.ID != "new-conv" {
+		t.Fatalf("Collect(since) = %+v, want only new-conv", parsed)
+	}
+	if got := counter.transcriptOpens.Load(); got != 1 {
+		t.Fatalf("transcriptOpens = %d, want 1 (old family skipped before parsing)", got)
+	}
+}
+
+func TestAsmGetSessionFactsStatsTargetTranscriptFirst(t *testing.T) {
+	home := copyScenario(t, "v1520-subagent")
+	idxSetHome(t, home)
+	ctx := context.Background()
+
+	counter := &asmCountingReadSource{base: vendors.LocalReadSource}
+	restore := setReadSourceForTest(counter)
+	t.Cleanup(restore)
+
+	fam, _, err := GetSessionFamily(ctx, "non-existent-id")
+	if err != nil || len(fam) != 0 {
+		t.Fatalf("GetSessionFamily(missing) = %+v, err=%v", fam, err)
+	}
+	facts, err := GetSessionFacts(ctx, "non-existent-id")
+	if err != nil || facts != nil {
+		t.Fatalf("GetSessionFacts(missing) = %+v, err=%v", facts, err)
+	}
+	if got := counter.transcriptOpens.Load(); got != 0 {
+		t.Fatalf("transcriptOpens = %d, want 0", got)
+	}
 }

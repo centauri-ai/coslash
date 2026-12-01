@@ -504,8 +504,8 @@ func TestTranscriptPartialLineAndCorruption(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if tr.Steps != 2 || tr.UserTurns != 2 || tr.Title != "Hello" {
-			t.Fatalf("got Steps=%d UserTurns=%d Title=%q, want 2 / 2 / Hello", tr.Steps, tr.UserTurns, tr.Title)
+		if tr.Steps != 2 || tr.UserTurns != 2 || tr.Title != "Hello" || tr.MalformedLines != 2 {
+			t.Fatalf("got Steps=%d UserTurns=%d Title=%q MalformedLines=%d, want 2 / 2 / Hello / 2", tr.Steps, tr.UserTurns, tr.Title, tr.MalformedLines)
 		}
 	})
 
@@ -514,8 +514,8 @@ func TestTranscriptPartialLineAndCorruption(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if tr.Steps != 0 {
-			t.Fatalf("Steps = %d, want 0", tr.Steps)
+		if tr.Steps != 0 || tr.MalformedLines != 1 {
+			t.Fatalf("Steps = %d, MalformedLines = %d, want 0 / 1", tr.Steps, tr.MalformedLines)
 		}
 	})
 }
@@ -836,5 +836,41 @@ func TestTranscriptApplyDetailsOnlyAndFallback(t *testing.T) {
 	}
 	if s.DurationMs == nil || *s.DurationMs != 15000 {
 		t.Fatalf("DurationMs = %v, want 15000", s.DurationMs)
+	}
+}
+
+func TestTranscriptLeadingBOMAndParseTimeBounds(t *testing.T) {
+	hugeResult := strings.Repeat("r", session.CommandOutputLimit+4096)
+	raw := "\xef\xbb\xbf" + strings.Join([]string{
+		`{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T00:00:01Z","content":"<USER_REQUEST>\nBOM prompt\n</USER_REQUEST>"}`,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T00:00:02Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"echo ok","toolSummary":"Echo","WaitMsBeforeAsync":5000,"extraBlob":"discarded"}},{"name":"search_web","args":{"query":"golang"}}]}`,
+		`{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2026-12-01T00:00:03Z","content":"` + hugeResult + `"}`,
+		`{"step_index":3,"type":"GENERIC","status":"DONE","created_at":"2026-12-01T00:00:04Z","content":"web result"}`,
+	}, "\n") + "\n"
+
+	tr, err := parseTranscript(strings.NewReader(raw), false)
+	if err != nil {
+		t.Fatalf("parseTranscript: %v", err)
+	}
+	if tr.MalformedLines != 0 || tr.Title != "BOM prompt" || tr.UserTurns != 1 {
+		t.Fatalf("BOM parse = Steps=%d UserTurns=%d Title=%q MalformedLines=%d", tr.Steps, tr.UserTurns, tr.Title, tr.MalformedLines)
+	}
+	if len(tr.Tools) != 2 {
+		t.Fatalf("len(Tools) = %d, want 2", len(tr.Tools))
+	}
+	if _, hasExtra := tr.Tools[0].Args["extraBlob"]; hasExtra {
+		t.Fatalf("expected extraBlob arg key to be stripped: %+v", tr.Tools[0].Args)
+	}
+	if _, hasWait := tr.Tools[0].Args["WaitMsBeforeAsync"]; hasWait {
+		t.Fatalf("expected WaitMsBeforeAsync arg key to be stripped: %+v", tr.Tools[0].Args)
+	}
+	if tr.Tools[0].Args["CommandLine"] != "echo ok" || tr.Tools[0].Args["toolSummary"] != "Echo" {
+		t.Fatalf("unexpected kept run_command args: %+v", tr.Tools[0].Args)
+	}
+	if tr.Tools[1].Args != nil {
+		t.Fatalf("expected search_web args to be nil, got %+v", tr.Tools[1].Args)
+	}
+	if len(tr.Tools[0].Result) >= len(hugeResult) || tr.Tools[0].Result != session.TruncateOutput(hugeResult) {
+		t.Fatalf("expected Result truncated at parse time, got len=%d", len(tr.Tools[0].Result))
 	}
 }

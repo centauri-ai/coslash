@@ -15,8 +15,10 @@ type cachedTranscriptExtra struct {
 	SubagentCalls []subagentCall `json:"subagentCalls,omitempty"`
 	UnknownTypes  int            `json:"unknownTypes,omitempty"`
 	InTurn        bool           `json:"inTurn,omitempty"`
+	EOFUnpaired   int            `json:"eofUnpaired,omitempty"`
 	Title         string         `json:"title,omitempty"`
 	LastReply     string         `json:"lastReply,omitempty"`
+	StartedAt     time.Time      `json:"startedAt,omitempty"`
 	LastAt        time.Time      `json:"lastAt,omitempty"`
 }
 

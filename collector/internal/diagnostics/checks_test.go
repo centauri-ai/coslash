@@ -9,6 +9,7 @@ import (
 
 	"github.com/centauri-ai/coslash/collector/internal/collector"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/pi"
 )
 
@@ -202,8 +203,8 @@ func TestAgyDiagnosticsLabelExecutableAndRoot(t *testing.T) {
 	t.Setenv("AGY_HOME", "")
 
 	wantDefaultRoot := filepath.Join(home, ".gemini", "antigravity-cli")
-	if got := agyRoot(home); got != wantDefaultRoot {
-		t.Fatalf("agyRoot(default) = %q, want %q", got, wantDefaultRoot)
+	if got, err := agy.Root(); err != nil || got != wantDefaultRoot {
+		t.Fatalf("agy.Root(default) = %q, %v; want %q", got, err, wantDefaultRoot)
 	}
 
 	binDir := t.TempDir()
@@ -230,8 +231,8 @@ func TestAgyDiagnosticsLabelExecutableAndRoot(t *testing.T) {
 
 	override := filepath.Join(t.TempDir(), "custom-agy")
 	t.Setenv("AGY_HOME", override)
-	if got := agyRoot(home); got != override {
-		t.Fatalf("agyRoot(AGY_HOME) = %q, want %q", got, override)
+	if got, err := agy.Root(); err != nil || got != override {
+		t.Fatalf("agy.Root(AGY_HOME) = %q, %v; want %q", got, err, override)
 	}
 	overrideSource := collectSource(t.Context(), home, collector.SourceHealth{
 		Agent:   vendors.AgentAgy,

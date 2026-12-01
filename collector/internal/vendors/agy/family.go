@@ -27,6 +27,14 @@ type Family struct {
 	infos map[string]fs.FileInfo
 }
 
+// TranscriptInfo returns the stat info for memberID's transcript file in the family.
+func (f Family) TranscriptInfo(memberID string) fs.FileInfo {
+	if f.infos == nil {
+		return nil
+	}
+	return f.infos[memberID]
+}
+
 type indexedMember struct {
 	row            indexRow
 	transcriptPath string
@@ -34,14 +42,19 @@ type indexedMember struct {
 }
 
 // Families resolves all conversation families with on-disk transcripts under root.
-// Conversations missing a regular transcript file are skipped and counted.
+// Conversations missing a regular transcript file are skipped.
 func Families(ctx context.Context, root string) ([]Family, error) {
-	families, skipped, err := resolveFamilies(ctx, root)
+	families, _, err := resolveFamilies(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	lastSkippedNoTranscript.Store(int64(skipped))
 	return families, nil
+}
+
+// ScanFamilies resolves all conversation families under root along with the count
+// of indexed conversations skipped due to missing or invalid transcript paths.
+func ScanFamilies(ctx context.Context, root string) ([]Family, int, error) {
+	return resolveFamilies(ctx, root)
 }
 
 func resolveFamilies(ctx context.Context, root string) ([]Family, int, error) {
@@ -61,81 +74,124 @@ func resolveFamilies(ctx context.Context, root string) ([]Family, int, error) {
 
 	source := currentReadSource()
 	kept := make([]indexedMember, 0, len(rows))
-	byID := make(map[string]indexedMember, len(rows))
 	skipped := 0
 
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return nil, skipped, err
 		}
-		if !isSafeID(row.ID) {
+		tPath, info, statErr := verifyTranscriptPath(root, row.ID, source)
+		if statErr != nil {
 			skipped++
 			continue
 		}
-		tPath := transcriptPath(root, row.ID)
-		info, statErr := source.Stat(tPath)
-		if statErr != nil || !info.Mode().IsRegular() {
-			skipped++
-			continue
-		}
-		member := indexedMember{
+		kept = append(kept, indexedMember{
 			row:            row,
 			transcriptPath: tPath,
 			info:           info,
-		}
-		kept = append(kept, member)
-		byID[row.ID] = member
+		})
 	}
 
 	if len(kept) == 0 {
 		return []Family{}, skipped, nil
 	}
+	return buildFamiliesFromMembers(source, kept), skipped, nil
+}
+
+type battleCandidate struct {
+	id        string
+	startedAt time.Time
+}
+
+func battleCandidateEarlier(a, b battleCandidate) bool {
+	aHas := !a.startedAt.IsZero()
+	bHas := !b.startedAt.IsZero()
+	if aHas && bHas && !a.startedAt.Equal(b.startedAt) {
+		return a.startedAt.Before(b.startedAt)
+	}
+	if aHas != bHas {
+		return aHas
+	}
+	return a.id < b.id
+}
+
+func memberTranscriptStartTime(source vendors.ReadSource, member indexedMember) time.Time {
+	if _, extra, ok := lookupCachedConversation(transcriptCacheKey(member.row.ID, member.info)); ok && !extra.StartedAt.IsZero() {
+		return extra.StartedAt
+	}
+	f, err := source.Open(member.transcriptPath)
+	if err != nil {
+		return time.Time{}
+	}
+	tr, err := parseTranscript(f, false)
+	_ = f.Close()
+	if err != nil || tr == nil {
+		return time.Time{}
+	}
+	return tr.StartedAt
+}
+
+func buildFamiliesFromMembers(source vendors.ReadSource, kept []indexedMember) []Family {
+	byID := make(map[string]indexedMember, len(kept))
+	for _, member := range kept {
+		byID[member.row.ID] = member
+	}
 
 	resolveParentRoot := func(id string) string {
 		curr := id
-		seen := map[string]bool{curr: true}
+		path := []string{curr}
+		pos := map[string]int{curr: 0}
 		for {
 			entry, ok := byID[curr]
 			if !ok {
-				break
+				return curr
 			}
 			parent := strings.TrimSpace(entry.row.ParentID)
-			if parent == "" || seen[parent] {
-				break
+			if parent == "" || parent == curr {
+				return curr
 			}
 			if _, exists := byID[parent]; !exists {
-				break
+				return curr
 			}
-			seen[parent] = true
+			if start, seen := pos[parent]; seen {
+				smallest := path[start]
+				for _, node := range path[start+1:] {
+					if node < smallest {
+						smallest = node
+					}
+				}
+				return smallest
+			}
+			pos[parent] = len(path)
+			path = append(path, parent)
 			curr = parent
 		}
-		return curr
 	}
 
-	battleRoot := map[string]string{}
+	battleRoot := map[string]battleCandidate{}
 	for _, member := range kept {
-		rootID := resolveParentRoot(member.row.ID)
-		bid := strings.TrimSpace(byID[rootID].row.BattleID)
-		if bid == "" {
-			bid = strings.TrimSpace(member.row.BattleID)
-		}
+		bid := strings.TrimSpace(member.row.BattleID)
 		if bid == "" {
 			continue
 		}
-		if prev, exists := battleRoot[bid]; !exists || rootID < prev {
-			battleRoot[bid] = rootID
+		cand := battleCandidate{
+			id:        member.row.ID,
+			startedAt: memberTranscriptStartTime(source, member),
+		}
+		if prev, exists := battleRoot[bid]; !exists || battleCandidateEarlier(cand, prev) {
+			battleRoot[bid] = cand
 		}
 	}
 
 	canonicalFamilyID := func(member indexedMember) (string, string) {
 		rootID := resolveParentRoot(member.row.ID)
-		bid := strings.TrimSpace(byID[rootID].row.BattleID)
+		bid := strings.TrimSpace(member.row.BattleID)
 		if bid == "" {
-			bid = strings.TrimSpace(member.row.BattleID)
+			bid = strings.TrimSpace(byID[rootID].row.BattleID)
 		}
 		if bid != "" {
 			if canonical, ok := battleRoot[bid]; ok {
-				rootID = canonical
+				rootID = canonical.id
 			}
 		}
 		return rootID, bid
@@ -193,13 +249,61 @@ func resolveFamilies(ctx context.Context, root string) ([]Family, int, error) {
 		families = append(families, fam)
 	}
 
-	return families, skipped, nil
+	return families
 }
 
 type parsedMember struct {
 	row    indexRow
+	info   fs.FileInfo
 	parsed *vendors.ParsedSession
 	extra  cachedTranscriptExtra
+}
+
+func memberCreatedAt(m *parsedMember) time.Time {
+	if !m.extra.StartedAt.IsZero() {
+		return m.extra.StartedAt
+	}
+	if m.parsed != nil && m.parsed.Session != nil && m.parsed.Session.StartedAt > 0 {
+		return time.UnixMilli(m.parsed.Session.StartedAt).UTC()
+	}
+	if !m.row.LastModified.IsZero() {
+		return m.row.LastModified.UTC()
+	}
+	if m.info != nil {
+		return m.info.ModTime().UTC()
+	}
+	return time.Time{}
+}
+
+func shouldAttachCycleMemberToRoot(id, rootID string, byID map[string]*parsedMember) bool {
+	curr := id
+	path := []string{curr}
+	pos := map[string]int{curr: 0}
+	for {
+		if curr == rootID {
+			return false
+		}
+		entry := byID[curr]
+		if entry == nil {
+			return true
+		}
+		parent := strings.TrimSpace(entry.row.ParentID)
+		if parent == "" || parent == curr || byID[parent] == nil {
+			return curr != rootID && id == curr
+		}
+		if start, seen := pos[parent]; seen {
+			smallest := path[start]
+			for _, node := range path[start+1:] {
+				if node < smallest {
+					smallest = node
+				}
+			}
+			return id == smallest
+		}
+		pos[parent] = len(path)
+		path = append(path, parent)
+		curr = parent
+	}
 }
 
 func attachFamilyMembers(members []*parsedMember) {
@@ -219,10 +323,28 @@ func attachFamilyMembers(members []*parsedMember) {
 		}
 	}
 
-	for _, m := range members[1:] {
+	children := slices.Clone(members[1:])
+	slices.SortFunc(children, func(a, b *parsedMember) int {
+		tA, tB := memberCreatedAt(a), memberCreatedAt(b)
+		if !tA.IsZero() && !tB.IsZero() && !tA.Equal(tB) {
+			if tA.Before(tB) {
+				return -1
+			}
+			return 1
+		}
+		if !tA.IsZero() != !tB.IsZero() {
+			if !tA.IsZero() {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.row.ID, b.row.ID)
+	})
+
+	for _, m := range children {
 		parentID := strings.TrimSpace(m.row.ParentID)
 		isSubagent := parentID != ""
-		if parentID == "" || byID[parentID] == nil || parentID == m.row.ID {
+		if parentID == "" || byID[parentID] == nil || parentID == m.row.ID || shouldAttachCycleMemberToRoot(m.row.ID, root.row.ID, byID) {
 			parentID = root.row.ID
 		}
 		parent := byID[parentID]
@@ -326,14 +448,20 @@ func subagentsFromFamily(root *vendors.ParsedSession, family []*vendors.ParsedSe
 		task := cmp.Or(spawn.Task, derefString(s.FirstPrompt))
 		result := cmp.Or(item.Result, derefString(s.Summary))
 		status := session.SubagentReturned
+		liveState := ""
+		if metadata != nil {
+			if enrichment := metadata.Lookup(s.ID); enrichment != nil {
+				liveState = enrichment.Live
+			}
+		}
 		if item.Stopped {
 			status = session.SubagentAborted
+		} else if liveState == "busy" || (liveState != "" && session.LiveStatus(item.InTurn, s.LastActivityTime, time.Now().UnixMilli()) == "busy") {
+			status = session.SubagentRunning
 		} else if item.InTurn {
 			status = session.SubagentRunning
-			if metadata != nil && metadata.LivenessChecked {
-				if enrichment := metadata.Lookup(s.ID); enrichment == nil || enrichment.Live == "" {
-					status = session.SubagentAborted
-				}
+			if metadata != nil && metadata.LivenessChecked && liveState == "" {
+				status = session.SubagentAborted
 			}
 		}
 		subagent := session.Subagent{
