@@ -141,14 +141,17 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			if trimmed[0] != '{' {
-				return nil, fmt.Errorf("%w: invalid agy transcript record", vendors.ErrInvalidData)
+				if !hasNewline && atEOF {
+					break
+				}
+				continue
 			}
 			var step trRawStep
 			if err := json.Unmarshal(trimmed, &step); err != nil {
-				if (!hasNewline && atEOF) || (trIsUnexpectedJSONEnd(err) && trOnlyWhitespaceRemains(reader, trMaxBytes-totalBytes)) {
+				if !hasNewline && atEOF {
 					break
 				}
-				return nil, fmt.Errorf("%w: %w", vendors.ErrInvalidData, err)
+				continue
 			}
 
 			out.Steps++
@@ -413,6 +416,9 @@ func (t *transcript) extractCommands() (session.CommandLog, []session.CommitObse
 func (t *transcript) extractFileEdits() *session.FileEditSet {
 	edits := session.NewFileEditSet()
 	for _, ev := range t.Tools {
+		if ev.Cancelled || ev.InFlight || ev.Status != "DONE" {
+			continue
+		}
 		switch ev.Name {
 		case "edit_file":
 			path := trClampUTF8(strings.TrimSpace(trStringArg(ev.Args, "Path")), fullsessionv1.MaxStringBytes)
@@ -614,31 +620,6 @@ func trReadLine(reader *bufio.Reader, remaining int) ([]byte, bool, bool, error)
 	}
 }
 
-func trIsUnexpectedJSONEnd(err error) bool {
-	var syntaxErr *json.SyntaxError
-	return errors.As(err, &syntaxErr) && syntaxErr.Error() == "unexpected end of JSON input"
-}
-
-func trOnlyWhitespaceRemains(reader *bufio.Reader, remaining int) bool {
-	for remaining > 0 {
-		b, err := reader.ReadByte()
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		if err != nil {
-			return false
-		}
-		remaining--
-		switch b {
-		case ' ', '\t', '\r', '\n':
-		default:
-			_ = reader.UnreadByte()
-			return false
-		}
-	}
-	return false
-}
-
 func trParseStepTime(raw string) (time.Time, int64) {
 	if raw == "" {
 		return time.Time{}, 0
@@ -698,6 +679,7 @@ func trCommandSucceeded(result string) bool {
 func trCommandHasDryRun(command string) bool {
 	masked := []byte(command)
 	var quote byte
+	wordStart := true
 	for i := 0; i < len(masked); i++ {
 		ch := masked[i]
 		if quote != '\'' && ch == '\\' {
@@ -705,6 +687,14 @@ func trCommandHasDryRun(command string) bool {
 			if i+1 < len(masked) {
 				i++
 				masked[i] = ' '
+			}
+			wordStart = false
+			continue
+		}
+		if quote == 0 && ch == '#' && wordStart {
+			for i < len(masked) && masked[i] != '\n' {
+				masked[i] = ' '
+				i++
 			}
 			continue
 		}
@@ -718,7 +708,10 @@ func trCommandHasDryRun(command string) bool {
 		if ch == '\'' || ch == '"' {
 			quote = ch
 			masked[i] = ' '
+			wordStart = false
+			continue
 		}
+		wordStart = strings.ContainsRune(" \t\r\n;|&()<>", rune(ch))
 	}
 	for _, field := range strings.Fields(string(masked)) {
 		if field == "--dry-run" || strings.HasPrefix(field, "--dry-run=") {
