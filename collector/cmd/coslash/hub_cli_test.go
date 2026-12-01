@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -90,15 +91,25 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"tools":[{"name":"coslash_delete_sessions","title":"Delete sessions","inputSchema":{"type":"object"},"annotations":{"destructiveHint":true}}]}}`, request.ID)
 			case "tools/call":
 				switch request.Params.Name {
-				case "coslash_search_sessions":
-					var args map[string]string
-					_ = json.Unmarshal(request.Params.Arguments, &args)
-					if args["query"] != "retry backoff" {
-						http.Error(w, "bad search query", http.StatusBadRequest)
+				case "coslash_search_sessions", "coslash_list_sessions":
+					want := map[string]any{"query": "retry backoff", "limit": 5.0, "space": "me"}
+					if request.Params.Name == "coslash_list_sessions" {
+						want = map[string]any{"q": "auth", "agent": "codex", "limit": 3.0}
+					}
+					var args map[string]any
+					if json.Unmarshal(request.Params.Arguments, &args) != nil || !reflect.DeepEqual(args, want) {
+						http.Error(w, "bad session query", http.StatusBadRequest)
 						return
 					}
 					searchCalls.Add(1)
 					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"items": []any{}, "next_cursor": nil}})
+				case "coslash_get_handoff":
+					var args map[string]any
+					if json.Unmarshal(request.Params.Arguments, &args) != nil || !reflect.DeepEqual(args, map[string]any{"id": "ses_1", "space": "org:team"}) {
+						http.Error(w, "bad handoff request", http.StatusBadRequest)
+						return
+					}
+					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"handoff": "# Handoff\x1b[31m\u202e\n\n- step\n", "untrusted": true}})
 				case "coslash_delete_sessions":
 					if toolRetries.Add(1) == 1 {
 						result := map[string]any{"isError": true, "structuredContent": map[string]any{"error": map[string]any{
@@ -142,24 +153,23 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 		"--scope", "hub:read", "--scope", "hub:write", "--scope", "hub:share", "--scope", "hub:admin"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.run(context.Background(), []string{"tools"}); err != nil {
-		t.Fatal(err)
+	for _, args := range [][]string{
+		{"tools"},
+		{"search", "retry", "--limit", "5", "backoff", "--space", "me"},
+		{"sessions", "auth", "--agent", "codex", "--limit", "3"},
+		{"handoff", "ses_1", "--space", "org:team"},
+		{"call", "coslash_delete_sessions", `{"session_ids":["synthetic-session"]}`},
+	} {
+		if err := cli.run(context.Background(), args); err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
 	}
-	if err := cli.run(context.Background(), []string{"tools", "--json"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cli.run(context.Background(), []string{"search", "retry", "backoff"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cli.run(context.Background(), []string{"call", "coslash_delete_sessions", "--json", `{"session_ids":["synthetic-session"]}`}); err != nil {
-		t.Fatal(err)
-	}
-	if devicePolls.Load() != 2 || actionPolls.Load() != 2 || toolRetries.Load() != 2 || searchCalls.Load() != 1 {
+	if devicePolls.Load() != 2 || actionPolls.Load() != 2 || toolRetries.Load() != 2 || searchCalls.Load() != 2 {
 		t.Fatalf("poll/call counts = device %d, action %d, call %d, search %d", devicePolls.Load(), actionPolls.Load(), toolRetries.Load(), searchCalls.Load())
 	}
 	for _, expected := range []string{
 		"Open " + server.URL + "/agents/activate?user_code=ABCD-EFGH",
-		"coslash_delete_sessions\tDelete sessions", `"inputSchema"`, `"destructiveHint": true`,
+		`"title": "Delete sessions"`, `"inputSchema"`, `"destructiveHint": true`, "# Handoff[31m\n\n- step\n",
 		`"items"`,
 		"Human approval required. Open " + server.URL + "/approve/pa_test", `"deleted": 1`, "did not issue a refresh token",
 	} {
@@ -167,7 +177,7 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 			t.Errorf("CLI output missing %q: %s", expected, output.String())
 		}
 	}
-	if strings.Contains(output.String(), "access_secret") {
+	if strings.Contains(output.String(), "access_secret") || strings.ContainsAny(output.String(), "\x1b\u202e") {
 		t.Fatalf("CLI printed an OAuth token: %s", output.String())
 	}
 	if credential := storedTestHubCredential(t, store); credential.AccessToken != "access_secret" || credential.RefreshToken != "" || credential.ClientID != "client_test" {
@@ -290,8 +300,13 @@ func TestHubLoginScopesDefaultAndValidation(t *testing.T) {
 		}
 	}
 	cli := &hubAgentCLI{}
-	if err := cli.run(context.Background(), []string{"search"}); err == nil {
-		t.Fatal("accepted search without a query")
+	for _, args := range [][]string{
+		{"search"}, {"search", "x", "--agent", "codex"}, {"sessions", "--limit", "0"}, {"sessions", "--space"},
+		{"handoff"}, {"handoff", "a", "b"}, {"tools", "--json"}, {"call", "coslash_get_action", "--json", "{}"},
+	} {
+		if err := cli.run(context.Background(), args); err == nil {
+			t.Errorf("accepted %q", args)
+		}
 	}
 }
 

@@ -48,7 +48,7 @@ func TestLocalPiCLISelectorsAndSend(t *testing.T) {
 	}))
 	defer server.Close()
 	writeTestRuntime(t, server.URL, "secret")
-	for _, args := range [][]string{{"sessions", "--agent", "pi", "--recent", "1", "--json"}, {"sessions", "pi:" + id, "--json"}, {"handoff", "pi:" + id}, {"send", "pi:" + id, "--to", "pi", "private task"}} {
+	for _, args := range [][]string{{"sessions", "--agent", "pi", "--limit", "1"}, {"sessions", "pi:" + id}, {"handoff", "pi:" + id}, {"send", "pi:" + id, "--to", "pi", "private task"}} {
 		var stdout, stderr bytes.Buffer
 		if code := runCLI(&stdout, &stderr, args); code != 0 {
 			t.Fatalf("%q: code=%d stderr=%s", args, code, stderr.String())
