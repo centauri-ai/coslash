@@ -151,7 +151,16 @@ export function InspectorFooter({
   remoteLaunchable: boolean;
   remoteResumeHint?: string;
 }) {
-  if (detail.agent === 'agy') return null;
+  if (detail.agent === 'agy') {
+    return (
+      <SheetFooter className="bg-coslash-soft flex-row items-center justify-between gap-4 border-t">
+        <span className="text-coslash-muted text-xs">
+          Antigravity sessions do not support launch, resume, or directed handoff. You can still copy a
+          handoff.
+        </span>
+      </SheetFooter>
+    );
+  }
   const opensCursor =
     isLocalSession(detail) && detail.agent === 'cursor' && detail.entrypoint === 'cursor-ide';
 
