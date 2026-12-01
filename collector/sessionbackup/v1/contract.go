@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -539,7 +540,7 @@ func validateArtifactContents(manifest Manifest, blobs map[string][]byte) error 
 			if err != nil {
 				return err
 			}
-			if manifest.Source.Agent == ArtifactSourceAgy && prohibitedAgyPath(rows.Database) {
+			if manifest.Source.Agent == ArtifactSourceAgy && !validAgyRows(rows) {
 				return fmt.Errorf("%w: prohibited agy database %q", ErrInvalid, rows.Database)
 			}
 		case KindSynthesis:
@@ -737,6 +738,30 @@ func validAgyArtifact(artifact Artifact) bool {
 	default:
 		return true
 	}
+}
+
+// AgyIndexDatabase is the only database an agy bundle may project rows from.
+const AgyIndexDatabase = "conversation_summaries"
+
+// validAgyRows pins agy rows to the index table and rejects the protobuf
+// summary column and any blob value, which could carry private paths.
+func validAgyRows(rows DatabaseRows) bool {
+	if rows.Database != AgyIndexDatabase {
+		return false
+	}
+	for _, table := range rows.Tables {
+		if table.Name != AgyIndexDatabase || slices.Contains(table.Columns, "raw_summary") {
+			return false
+		}
+		for _, row := range table.Rows {
+			for _, value := range row.Values {
+				if value.Type == "blob" {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func prohibitedAgyPath(value string) bool {
