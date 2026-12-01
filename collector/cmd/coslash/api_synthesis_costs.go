@@ -35,7 +35,7 @@ func handleSynthesisCosts(w http.ResponseWriter, r *http.Request, manager *synth
 		if query.Agent == "pi" {
 			validID = validLocalPiIdentifier(query.SessionID)
 		}
-		if !validAgent(query.Agent) || !validID || values.Has("since") || values.Has("until") {
+		if !validSessionAgent(query.Agent) || !validID || values.Has("since") || values.Has("until") {
 			http.Error(w, "invalid cost query", http.StatusBadRequest)
 			return
 		}

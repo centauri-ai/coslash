@@ -555,8 +555,8 @@ func TestValidAgentMatchesLocalAgents(t *testing.T) {
 			t.Fatalf("%s", agent)
 		}
 	}
-	if !validAgent(vendors.AgentAgy) {
-		t.Fatal("agy")
+	if validAgent(vendors.AgentAgy) || !validSessionAgent(vendors.AgentAgy) {
+		t.Fatal("agy must be a session source, not a launch target")
 	}
 	if validAgent("other") {
 		t.Fatal("other")

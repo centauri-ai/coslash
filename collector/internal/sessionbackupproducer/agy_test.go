@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,12 +167,14 @@ func TestFreezeAgyFamilyAllowlistAndMutationStability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded map[string]any
-	if err := json.Unmarshal(rowBytes, &decoded); err != nil {
-		t.Fatal(err)
+	decoded, err := sessionbackupv1.DecodeDatabaseRows(rowBytes, "root-id")
+	if err != nil {
+		t.Fatalf("agy-index-row is not contract rows: %v", err)
 	}
-	if _, hasBlob := decoded["raw_summary"]; hasBlob || decoded["title"] != "Root Title" {
-		t.Fatalf("unexpected agy-index-row JSON: %s", rowBytes)
+	table := decoded.Tables[0]
+	if slices.Contains(table.Columns, "raw_summary") || !slices.Contains(table.Columns, "title") ||
+		table.Rows[0].Values[slices.Index(table.Columns, "title")].Value != "Root Title" {
+		t.Fatalf("unexpected agy-index-row rows: %s", rowBytes)
 	}
 
 	for p, want := range beforeHashes {

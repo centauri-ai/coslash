@@ -15,7 +15,6 @@ const (
 	AgentCursor   = "cursor"
 	AgentGrok     = "grok"
 	AgentOpenCode = "opencode"
-	AgentAgy      = "agy"
 )
 
 func PiSupported() bool                  { return piSupportedOn(runtime.GOOS) }
