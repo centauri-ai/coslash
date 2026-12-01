@@ -440,7 +440,8 @@ func TestLocationListingHonorsRetryAfterAndBypassesOnNewCheckout(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = session.UseLocationMemory("") })
 
-	q, err := Open(t.TempDir())
+	queueDir := t.TempDir()
+	q, err := Open(queueDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,12 +478,16 @@ func TestLocationListingHonorsRetryAfterAndBypassesOnNewCheckout(t *testing.T) {
 	}
 
 	now = now.Add(20 * time.Second)
-	r.checkedAt, r.lastLocationProbe = now, now
+	q, err = Open(queueDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = Runner{Queue: q, Hub: hub, config: cfg, checkedAt: now, lastLocationProbe: now, Now: func() time.Time { return now }}
 	if err := r.syncLocations(ctx); err != nil {
-		t.Fatalf("held location sync returned error: %v", err)
+		t.Fatalf("held location sync after restart returned error: %v", err)
 	}
 	if len(hub.lists) != 1 {
-		t.Fatalf("location list retried during Retry-After hold: %d", len(hub.lists))
+		t.Fatalf("location list retried during Retry-After hold after restart: %d", len(hub.lists))
 	}
 
 	hub.reject = false

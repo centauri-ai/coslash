@@ -184,7 +184,6 @@ type Runner struct {
 	lastReportedPhase   string
 	lastDiscoveryAt     time.Time
 	lastLocationProbe   time.Time
-	attemptedLocations  map[string]int64
 	discoveryRequests   atomic.Uint64
 	completedDiscovery  uint64
 	discoveredPlan      int64
