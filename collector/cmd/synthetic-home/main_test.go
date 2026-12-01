@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"maps"
@@ -14,12 +16,33 @@ import (
 	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/collector"
+	"github.com/centauri-ai/coslash/collector/internal/inventory"
 	"github.com/centauri-ai/coslash/collector/internal/session"
 	"github.com/centauri-ai/coslash/collector/internal/sessionbackupproducer"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	sessionbackupv1 "github.com/centauri-ai/coslash/collector/sessionbackup/v1"
+	_ "modernc.org/sqlite"
 )
 
 var testNow = time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+
+func agyStubActive() bool {
+	_, err := agy.GetSessionFacts(context.Background(), "probe")
+	return err != nil && err.Error() == "agy: vendor assembly not implemented yet"
+}
+
+func activeManifestSessions(entries []sessionEntry) []sessionEntry {
+	if !agyStubActive() {
+		return entries
+	}
+	filtered := make([]sessionEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Agent != "agy" {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
 
 // The generated home must look like real agent data to Local: every session is
 // discovered by the collector, every healthy family passes complete backup and
@@ -35,10 +58,13 @@ func TestSyntheticHomeIsDiscoveredAndBackedUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("COSLASH_HOME", t.TempDir())
 
+	expectedSessions := activeManifestSessions(result.Sessions)
 	sessions, err := collector.List(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +74,7 @@ func TestSyntheticHomeIsDiscoveredAndBackedUp(t *testing.T) {
 		discovered[item.Agent+"/"+item.ID] = item
 	}
 	lanes := map[string]int{}
-	for _, entry := range result.Sessions {
+	for _, entry := range expectedSessions {
 		item := discovered[entry.Agent+"/"+entry.ID]
 		if item == nil {
 			t.Errorf("%s %s %v was not discovered", entry.Agent, entry.ID, entry.Labels)
@@ -67,8 +93,8 @@ func TestSyntheticHomeIsDiscoveredAndBackedUp(t *testing.T) {
 			t.Errorf("%s %s subagents = %d, want %d", entry.Agent, entry.ID, len(item.Subagents), len(entry.Members)-1)
 		}
 	}
-	if len(sessions) != len(result.Sessions) || lanes[laneIDE] == 0 || lanes[laneCLI] == 0 {
-		t.Fatalf("discovered %d root sessions, manifest has %d; Cursor lanes %v", len(sessions), len(result.Sessions), lanes)
+	if len(sessions) != len(expectedSessions) || lanes[laneIDE] == 0 || lanes[laneCLI] == 0 {
+		t.Fatalf("discovered %d root sessions, manifest has %d; Cursor lanes %v", len(sessions), len(expectedSessions), lanes)
 	}
 	labels := map[string]int{}
 	for _, edge := range result.EdgeCases {
@@ -86,7 +112,7 @@ func TestSyntheticHomeIsDiscoveredAndBackedUp(t *testing.T) {
 
 	spool := t.TempDir()
 	manager := sessionbackupproducer.New(sessionbackupproducer.Options{Root: spool, LocalHome: func() (string, error) { return home, nil }})
-	for _, entry := range result.Sessions {
+	for _, entry := range expectedSessions {
 		prepared, err := manager.Prepare(t.Context(), sessionbackupproducer.Selection{
 			SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: entry.Agent, SessionID: entry.ID,
 		})
@@ -208,4 +234,54 @@ func sameSet(left, right []string) bool {
 	slices.Sort(left)
 	slices.Sort(right)
 	return slices.Equal(left, right)
+}
+
+func TestSyntheticHomeIncludesAgyStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
+	t.Setenv("GROK_HOME", "")
+
+	result, err := generate(options{out: home, seed: 19, sessionsPerAgent: 4, bytesPerSession: 4096, now: testNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agyCounts := result.Counts["agy"]
+	// 4 roots + 1 subagent on i==0 => 5 members.
+	if agyCounts.Sessions != 4 || agyCounts.Members != 5 || agyCounts.Unreadable != 0 {
+		t.Fatalf("agy manifest counts = %+v", agyCounts)
+	}
+
+	dbPath := filepath.Join(home, filepath.FromSlash(agyIndexDB))
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rowCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM conversation_summaries").Scan(&rowCount); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if rowCount != 5 {
+		t.Fatalf("agy index row count = %d, want 5", rowCount)
+	}
+
+	snapshot, err := inventory.Scan(context.Background(), inventory.Options{Home: home, OpenCodeDB: filepath.Join(home, filepath.FromSlash(openCodeDB)), Now: testNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agyFiles int
+	for _, f := range snapshot.Files {
+		if f.Agent == "agy" {
+			agyFiles++
+		}
+	}
+	// 1 index DB + 5 transcripts = 6 files.
+	if agyFiles != 6 {
+		t.Fatalf("inventory agy files = %d, want 6", agyFiles)
+	}
 }

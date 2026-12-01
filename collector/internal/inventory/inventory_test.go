@@ -34,7 +34,11 @@ func fixtureHome(t *testing.T) (string, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("GROK_HOME", "")
+	t.Setenv("AGY_HOME", "")
 	if err := os.MkdirAll(filepath.Join(home, ".grok", "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity-cli"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	claudeRoot := "11111111-1111-1111-1111-111111111111"
@@ -146,12 +150,13 @@ func windowOf(sessions, bytes int64) struct {
 
 func TestScanReportsMissingRoots(t *testing.T) {
 	t.Setenv("GROK_HOME", "")
+	t.Setenv("AGY_HOME", "")
 	home := t.TempDir()
 	snapshot, err := Scan(context.Background(), Options{Home: home, OpenCodeDB: filepath.Join(home, "none.db"), Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(snapshot.Missing, ",") != "claude,codex,cursor,grok,opencode" || len(snapshot.Files) != 0 {
+	if strings.Join(snapshot.Missing, ",") != "agy,claude,codex,cursor,grok,opencode" || len(snapshot.Files) != 0 {
 		t.Fatalf("missing = %v, files = %d", snapshot.Missing, len(snapshot.Files))
 	}
 	report := snapshot.Inventory()
@@ -179,7 +184,7 @@ func TestInventoryJSONIsContentFree(t *testing.T) {
 		"scannedAt": true, "durationMs": true, "files": true, "bytes": true, "largestBytes": true, "filesOver10MiB": true,
 		"agents": true, "windows": true, "agent": true, "sessions": true, "h24": true, "d3": true, "d7": true, "d10": true, "d30": true, "d60": true, "all": true,
 	}
-	agentNames := map[string]bool{vendors.AgentClaude: true, vendors.AgentCodex: true, vendors.AgentCursor: true, vendors.AgentOpenCode: true}
+	agentNames := map[string]bool{vendors.AgentClaude: true, vendors.AgentCodex: true, vendors.AgentCursor: true, vendors.AgentOpenCode: true, vendors.AgentGrok: true, "agy": true}
 	var document any
 	if err := json.Unmarshal(encoded, &document); err != nil {
 		t.Fatal(err)
