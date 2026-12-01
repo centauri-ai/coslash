@@ -9,7 +9,7 @@ import (
 )
 
 // ParserVersion identifies the agy transcript and family assembly schema for ParseCache.
-const ParserVersion = "agy-1"
+const ParserVersion = "agy-2"
 
 type cachedTranscriptExtra struct {
 	SubagentCalls []subagentCall `json:"subagentCalls,omitempty"`
