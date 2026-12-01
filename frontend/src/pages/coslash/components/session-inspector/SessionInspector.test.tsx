@@ -135,7 +135,7 @@ describe('GrokFreshSessionControl', () => {
 });
 
 describe('Antigravity inspector controls', () => {
-  it('renders Antigravity badge and hides launch and resume controls while keeping Copy handoff', () => {
+  it('explains unavailable Antigravity actions while keeping Copy handoff', () => {
     const agyDetail = makeSession({
       sourceId: 'local',
       agent: 'agy',
@@ -170,7 +170,8 @@ describe('Antigravity inspector controls', () => {
     expect(handoffMarkup).not.toContain('RESUME');
     expect(handoffMarkup).toContain('Copy handoff');
     expect(handoffMarkup).not.toContain('Start fresh');
-    expect(footerMarkup).toBe('');
+    expect(footerMarkup).toContain('Antigravity sessions do not support launch, resume, or directed handoff');
+    expect(footerMarkup).toContain('You can still copy a handoff');
   });
 });
 

@@ -355,12 +355,12 @@ func TestRunSessionsLooksUpExactIDWithoutListing(t *testing.T) {
 
 func TestRunSessionsFiltersAgentBeforeSelectingRecent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `[{"agent":"claude","id":"other","branch":"feature/codex","mtime":400},{"agent":"codex","id":"older","mtime":100},{"agent":"codex","id":"newest","mtime":300},{"agent":"cursor","id":"cursor","mtime":500},{"agent":"opencode","id":"open","mtime":200}]`)
+		io.WriteString(w, `[{"agent":"claude","id":"other","branch":"feature/codex","mtime":400},{"agent":"codex","id":"older","mtime":100},{"agent":"codex","id":"newest","mtime":300},{"agent":"cursor","id":"cursor","mtime":500},{"agent":"opencode","id":"open","mtime":200},{"agent":"agy","id":"agy-session","mtime":600}]`)
 	}))
 	defer server.Close()
 	writeTestRuntime(t, server.URL, "secret")
 
-	for _, agent := range []string{"claude", "codex", "cursor", "opencode"} {
+	for _, agent := range []string{"claude", "codex", "cursor", "opencode", vendors.AgentAgy} {
 		var stdout, stderr bytes.Buffer
 		if code := runCLI(&stdout, &stderr, []string{"sessions", "--agent", agent, "--recent", "1", "--json"}); code != 0 {
 			t.Fatalf("agent %s: code=%d stderr=%s", agent, code, stderr.String())
@@ -422,7 +422,7 @@ func TestSessionMatchesOnlyUISearchFields(t *testing.T) {
 }
 
 func TestParseLocalSessionSelector(t *testing.T) {
-	for _, wantAgent := range []string{"claude", "codex", "cursor", "opencode"} {
+	for _, wantAgent := range []string{"claude", "codex", "cursor", "opencode", vendors.AgentAgy} {
 		agent, id, ok := parseLocalSessionSelector(wantAgent + ":session-1")
 		if !ok || agent != wantAgent || id != "session-1" {
 			t.Fatalf("selector = %q/%q/%v", agent, id, ok)
@@ -432,6 +432,9 @@ func TestParseLocalSessionSelector(t *testing.T) {
 		if _, _, ok := parseLocalSessionSelector(value); ok {
 			t.Fatalf("accepted selector %q", value)
 		}
+	}
+	if validAgent(vendors.AgentAgy) || !validSessionAgent(vendors.AgentAgy) {
+		t.Fatal("agy must be a session source, not a launch target")
 	}
 }
 
