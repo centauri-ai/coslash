@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/centauri-ai/coslash/collector/internal/grokcli"
 	"github.com/centauri-ai/coslash/collector/internal/review"
+	"github.com/centauri-ai/coslash/collector/internal/settings"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 )
 
@@ -109,6 +111,35 @@ func TestReviewCLICommands(t *testing.T) {
 	}
 }
 
+func snapshotTestRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	snapshotGit(t, repo, "init", "-q")
+	snapshotGit(t, repo, "config", "user.email", "test@example.com")
+	snapshotGit(t, repo, "config", "user.name", "Test")
+	snapshotCommit(t, repo, "base.txt", "base content\n")
+	return repo
+}
+
+func snapshotGit(t *testing.T, repo string, args ...string) string {
+	t.Helper()
+	output, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func snapshotCommit(t *testing.T, repo, name, content string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshotGit(t, repo, "add", name)
+	snapshotGit(t, repo, "commit", "-q", "-m", "add "+name)
+	return snapshotGit(t, repo, "rev-parse", "HEAD")
+}
+
 func TestReviewGitSnapshotListsFilesInUntrackedDirectories(t *testing.T) {
 	repo := t.TempDir()
 	if output, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
@@ -121,12 +152,149 @@ func TestReviewGitSnapshotListsFilesInUntrackedDirectories(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package newpackage\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := reviewGitSnapshot(context.Background(), repo)
+	snapshot, err := reviewGitSnapshot(context.Background(), nil, localGitSnapshotRunner(repo))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(snapshot, "?? new-package/main.go") || strings.Contains(snapshot, "?? new-package/\n") {
 		t.Fatalf("untracked file is not named in snapshot: %s", snapshot)
+	}
+}
+
+func TestReviewGitSnapshotIncludesCommittedOnlyChanges(t *testing.T) {
+	repo := snapshotTestRepo(t)
+	first := snapshotCommit(t, repo, "first.txt", "first session change\n")
+	second := snapshotCommit(t, repo, "second.txt", "second session change\n")
+	snapshot, err := reviewGitSnapshot(context.Background(), []string{first, second}, localGitSnapshotRunner(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest, oldest := strings.Index(snapshot, "+second session change"), strings.Index(snapshot, "+first session change")
+	if newest < 0 || oldest < 0 || newest > oldest {
+		t.Fatalf("session commits missing or not newest first: %s", snapshot)
+	}
+	if strings.Contains(snapshot, "+base content") || strings.Contains(snapshot, "No session commit SHAs") {
+		t.Fatalf("snapshot includes work outside the session: %s", snapshot)
+	}
+	if !strings.HasPrefix(snapshot, "\nBEGIN UNTRUSTED WORKTREE DATA\n") || !strings.HasSuffix(snapshot, "END UNTRUSTED WORKTREE DATA\n") {
+		t.Fatalf("snapshot is not fenced: %s", snapshot)
+	}
+}
+
+func TestReviewGitSnapshotIncludesCommittedAndUncommittedChanges(t *testing.T) {
+	repo := snapshotTestRepo(t)
+	committed := snapshotCommit(t, repo, "committed.txt", "committed change\n")
+	if err := os.WriteFile(filepath.Join(repo, "staged.txt"), []byte("staged change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshotGit(t, repo, "add", "staged.txt")
+	if err := os.WriteFile(filepath.Join(repo, "base.txt"), []byte("unstaged change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := reviewGitSnapshot(context.Background(), []string{committed}, localGitSnapshotRunner(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"A  staged.txt", " M base.txt", "+staged change", "+unstaged change", "+committed change"} {
+		if !strings.Contains(snapshot, want) {
+			t.Errorf("snapshot missing %q: %s", want, snapshot)
+		}
+	}
+}
+
+func TestReviewGitSnapshotReportsMissingAndUnreachableSHAs(t *testing.T) {
+	repo := snapshotTestRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "base.txt"), []byte("uncommitted\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := reviewGitSnapshot(context.Background(), nil, localGitSnapshotRunner(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(snapshot, "No session commit SHAs were recorded") || !strings.Contains(snapshot, "+uncommitted") {
+		t.Fatalf("snapshot without SHAs: %s", snapshot)
+	}
+	unreachable := strings.Repeat("ab", 20)
+	snapshot, err = reviewGitSnapshot(context.Background(), []string{"abc123", "--output=/tmp/x", unreachable}, localGitSnapshotRunner(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(snapshot, "git show --stat --patch --no-ext-diff --no-textconv "+unreachable+":\nunavailable: commit not found") ||
+		strings.Contains(snapshot, "abc123\n") || strings.Contains(snapshot, "--output") || !strings.Contains(snapshot, "+uncommitted") {
+		t.Fatalf("snapshot with unreachable SHA: %s", snapshot)
+	}
+}
+
+func TestReviewGitSnapshotOmitsOldestWorkWhenOversized(t *testing.T) {
+	repo := snapshotTestRepo(t)
+	oldest := snapshotCommit(t, repo, "oldest.txt", "oldest change\n")
+	large := snapshotCommit(t, repo, "large.txt", strings.Repeat("large line\n", maxReviewSnapshotBytes/10))
+	newest := snapshotCommit(t, repo, "newest.txt", "newest change\n")
+	snapshot, err := reviewGitSnapshot(context.Background(), []string{oldest, large, newest}, localGitSnapshotRunner(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot) > maxReviewSnapshotBytes+4<<10 {
+		t.Fatalf("snapshot length = %d", len(snapshot))
+	}
+	if !strings.Contains(snapshot, "+newest change") || strings.Contains(snapshot, "+oldest change") {
+		t.Fatalf("snapshot did not keep the newest work: %.2000s", snapshot)
+	}
+	_, largeSection, _ := strings.Cut(snapshot, large+":\n")
+	_, oldestSection, _ := strings.Cut(snapshot, oldest+":\n")
+	if !strings.Contains(largeSection, "+large line\n"+reviewSnapshotLimitMark) || !strings.HasPrefix(oldestSection, reviewSnapshotLimitMark) {
+		t.Fatalf("oversized sections lack omission markers")
+	}
+}
+
+func TestRemoteReviewSnapshotRunsGitOnRemoteHost(t *testing.T) {
+	sha := strings.Repeat("cd", 20)
+	original := reviewCommandContext
+	t.Cleanup(func() { reviewCommandContext = original })
+	var commands []string
+	reviewCommandContext = func(ctx context.Context, bin string, args ...string) *exec.Cmd {
+		if bin != "ssh" {
+			t.Fatalf("binary = %q", bin)
+		}
+		script := args[len(args)-1]
+		commands = append(commands, script)
+		output := ""
+		if marker := regexp.MustCompile(`coslash-snapshot-[A-Za-z0-9]+`).FindString(script); marker != "" {
+			output = " M remote.go\n" + "\n" + marker + " 0\n" + "\n" + marker + " 0\n" + "+remote unstaged\n" + "\n" + marker + " 0\n" + "+remote commit\n" + "\n" + marker + " 0\n"
+		} else {
+			output = "remote review"
+		}
+		command := exec.CommandContext(ctx, os.Args[0], "-test.run=TestReviewResultHelper")
+		command.Env = append(os.Environ(), "REVIEW_RESULT_OUTPUT="+output)
+		return command
+	}
+	result, err := Review(context.Background(), review.Launch{
+		Reviewer: "claude", SSHAlias: "agent-box", WorkingDirectory: "/remote/repo", CommitSHAs: []string{sha},
+	})
+	if err != nil || result != "remote review" || len(commands) != 2 {
+		t.Fatalf("result=%q err=%v commands=%q", result, err, commands)
+	}
+	if want := "cd '/remote/repo' || exit 1; GIT_OPTIONAL_LOCKS=0; export GIT_OPTIONAL_LOCKS; 'git' '-c' 'core.fsmonitor=false' 'status'"; !strings.HasPrefix(commands[0], want) ||
+		!strings.Contains(commands[0], "'show' '--stat' '--patch' '--no-ext-diff' '--no-textconv' '"+sha+"'") {
+		t.Fatalf("snapshot command = %q", commands[0])
+	}
+
+	destination, err := settings.ParseSSHDestination("agent-box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := remoteGitSnapshotRunner(context.Background(), destination, "/remote/repo", []string{sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := reviewGitSnapshot(context.Background(), []string{sha}, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"git status --short --untracked-files=all:\n M remote.go\n", "git diff --no-ext-diff --no-textconv:\n+remote unstaged\n", sha + ":\n+remote commit\n"} {
+		if !strings.Contains(snapshot, want) {
+			t.Errorf("remote snapshot missing %q: %s", want, snapshot)
+		}
 	}
 }
 
@@ -204,7 +372,7 @@ func TestRemoteReviewFailureAttemptsRemoteCleanup(t *testing.T) {
 			t.Fatalf("binary = %q", bin)
 		}
 		commands = append(commands, args[len(args)-1])
-		if len(commands) == 1 {
+		if len(commands) == 2 {
 			return exec.CommandContext(ctx, os.Args[0], "-test.run=TestReviewFailureHelper")
 		}
 		return exec.CommandContext(ctx, os.Args[0], "-test.run=TestReviewResultHelper")
@@ -212,7 +380,7 @@ func TestRemoteReviewFailureAttemptsRemoteCleanup(t *testing.T) {
 	_, err := Review(context.Background(), review.Launch{
 		Reviewer: "codex", SSHAlias: "agent-box", WorkingDirectory: "/remote/repo",
 	})
-	if err == nil || len(commands) != 2 || !strings.Contains(commands[1], `kill -TERM "$pid"`) {
+	if err == nil || len(commands) != 3 || !strings.Contains(commands[2], `kill -TERM "$pid"`) {
 		t.Fatalf("review error = %v, commands = %q", err, commands)
 	}
 }

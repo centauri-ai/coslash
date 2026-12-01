@@ -36,6 +36,9 @@ Long sessions produced handoffs over 64 KiB, and their launches failed with no o
 ## Consequences
 
 - Reviewers cannot use the installed review skills, plugins, or MCP servers of the user. Restoring them for review only is an open question in [`docs/ideas.md`](../ideas.md).
+- Reviewers get no shell, so they cannot run Git. coSlash runs Git itself and appends the change set to every review prompt inside `BEGIN UNTRUSTED WORKTREE DATA`: status, staged and unstaged diffs, then `git show` for each recorded session commit SHA, newest first (`collector/internal/launch/review_snapshot.go`). Values that are not full hex object IDs are ignored, and a SHA that the repository no longer has is reported as unavailable. Without SHAs, the review covers uncommitted changes only.
+- The snapshot is capped at 192 KiB and 50 commits. Past the cap, coSlash cuts the section at a line boundary and omits older sections with a marker instead of failing the review (`TestReviewGitSnapshotOmitsOldestWorkWhenOversized`).
+- SSH reviews take the snapshot with one SSH command on the host that owns the worktree (`TestRemoteReviewSnapshotRunsGitOnRemoteHost`). Remote sessions carry no resolved commit SHAs, because SHA resolution in `collector/internal/session/commits.go` reads the local repository, so remote reviews see uncommitted changes only. Directed handoff reviews to a remote target (`collector/internal/remote/review.go`) get no snapshot.
 - Grok synthesis reads its prompt from a private file instead of stdin, because of the Grok CLI interface.
 - On Windows, the Grok sandbox does not enforce a filesystem boundary for reviews. [`docs/data-and-privacy.md`](../data-and-privacy.md) warns the user.
 - For remote reviews, the existing read access of the SSH account is the accepted boundary ([`collector/AGENTS.md`](../../collector/AGENTS.md)).

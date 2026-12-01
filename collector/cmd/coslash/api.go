@@ -782,7 +782,7 @@ func handleReview(
 		return
 	}
 	if !startReview(reviewpkg.Key(localSourceID, found.Agent, found.ID), reviewpkg.Launch{
-		Reviewer: reviewer, WorkingDirectory: found.WorkingDirectory, Name: name, Prompt: prompt,
+		Reviewer: reviewer, WorkingDirectory: found.WorkingDirectory, CommitSHAs: found.CommitSHAs, Name: name, Prompt: prompt,
 	}) {
 		http.Error(w, "review already running", http.StatusConflict)
 		return
@@ -839,7 +839,7 @@ func handleRemoteReview(
 		return
 	}
 	if !startReview(reviewpkg.Key(source, found.Agent, found.ID), reviewpkg.Launch{
-		Reviewer: reviewer, SSHAlias: alias, WorkingDirectory: found.WorkingDirectory,
+		Reviewer: reviewer, SSHAlias: alias, WorkingDirectory: found.WorkingDirectory, CommitSHAs: found.CommitSHAs,
 		Name: reviewpkg.Name("Session", found.ID), Prompt: reviewpkg.Prompt(found),
 	}) {
 		http.Error(w, "review already running", http.StatusConflict)
