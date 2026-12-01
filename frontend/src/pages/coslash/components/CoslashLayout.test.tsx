@@ -265,6 +265,8 @@ describe('CoslashLayout', () => {
     const darkContrast = contrastRatio(cssColor(dark, '--success-fg'), cssColor(dark, '--success-bg'));
     expect(lightContrast).toBeGreaterThanOrEqual(4.5);
     expect(darkContrast).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(cssColor(light, '--agy'), cssColor(light, '--agy-bg'))).toBeGreaterThanOrEqual(5.9);
+    expect(contrastRatio(cssColor(dark, '--agy'), cssColor(dark, '--agy-bg'))).toBeGreaterThanOrEqual(5.9);
   });
 
   it('offers agent facets for the vendors present, not the reviewer CLIs installed', () => {

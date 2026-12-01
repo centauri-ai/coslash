@@ -9,7 +9,11 @@ import {
   SummaryOnlyBanner,
 } from '@/pages/coslash/components/session-inspector/DetailStatus';
 import { DigestSection } from '@/pages/coslash/components/session-inspector/DigestSection';
-import { GrokFreshSessionControl } from '@/pages/coslash/components/session-inspector/HandoffSection';
+import {
+  GrokFreshSessionControl,
+  HandoffSection,
+} from '@/pages/coslash/components/session-inspector/HandoffSection';
+import { InspectorFooter } from '@/pages/coslash/components/session-inspector/InspectorBody';
 import {
   SessionInspectorTitle,
   SessionModelUsage,
@@ -127,6 +131,46 @@ describe('GrokFreshSessionControl', () => {
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('Launch failed (500)');
     expect(markup).not.toContain('disabled=""');
+  });
+});
+
+describe('Antigravity inspector controls', () => {
+  it('renders Antigravity badge and hides launch and resume controls while keeping Copy handoff', () => {
+    const agyDetail = makeSession({
+      sourceId: 'local',
+      agent: 'agy',
+      id: '751f5fa7-3dee-4327-9d68-8008ca10a700',
+      name: 'Inspect agy session',
+      entrypoint: 'cli',
+      cwd: '/workspace/repo',
+      launchable: false,
+    });
+    const headerMarkup = renderToStaticMarkup(
+      <TooltipProvider>
+        <SessionInspectorTitle detail={agyDetail} showMachineBadge={false} />
+      </TooltipProvider>,
+    );
+    const handoffMarkup = renderToStaticMarkup(
+      <HandoffSection
+        detail={agyDetail}
+        exactDetailsAvailable
+        remoteLaunchable={false}
+        onHandoffStarted={() => {}}
+        onOpenTarget={() => {}}
+      />,
+    );
+    const footerMarkup = renderToStaticMarkup(
+      <InspectorFooter detail={agyDetail} remoteLaunchable={false} />,
+    );
+
+    expect(headerMarkup).toContain('Antigravity');
+    expect(headerMarkup).toContain('text-agy');
+    expect(headerMarkup).toContain('bg-agy-bg');
+    expect(handoffMarkup).toContain('HAND OFF');
+    expect(handoffMarkup).not.toContain('RESUME');
+    expect(handoffMarkup).toContain('Copy handoff');
+    expect(handoffMarkup).not.toContain('Start fresh');
+    expect(footerMarkup).toBe('');
   });
 });
 
