@@ -14,8 +14,12 @@ import (
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 )
 
+type readSourceHolder struct {
+	rs vendors.ReadSource
+}
+
 var (
-	activeReadSource        atomic.Value
+	activeReadSource        atomic.Pointer[readSourceHolder]
 	lastSkippedNoTranscript atomic.Int64
 	lastUnknownStepTypes    atomic.Int64
 )
@@ -36,17 +40,14 @@ func LastDiagnostics() Diagnostics {
 }
 
 func currentReadSource() vendors.ReadSource {
-	if v := activeReadSource.Load(); v != nil {
-		if rs, ok := v.(vendors.ReadSource); ok && rs != nil {
-			return rs
-		}
+	if h := activeReadSource.Load(); h != nil && h.rs != nil {
+		return h.rs
 	}
 	return vendors.LocalReadSource
 }
 
 func setReadSourceForTest(rs vendors.ReadSource) func() {
-	prev := currentReadSource()
-	activeReadSource.Store(rs)
+	prev := activeReadSource.Swap(&readSourceHolder{rs: rs})
 	return func() {
 		activeReadSource.Store(prev)
 	}
@@ -197,13 +198,12 @@ func loadFamilyMembers(
 			}
 			info = statInfo
 		}
-		live := isLive(root, row.ID, info.ModTime(), now)
-		if live {
-			anyLive = true
-		}
-		pm, ok := parseConversation(root, row, info, live, metadata)
+		pm, live, ok := parseConversation(root, row, info, now, metadata)
 		if !ok {
 			continue
+		}
+		if live {
+			anyLive = true
 		}
 		unknownSteps += pm.extra.UnknownTypes
 		if pm.parsed.Session.LastActivityTime > latestMs {
@@ -223,26 +223,28 @@ func parseConversation(
 	root string,
 	row indexRow,
 	info fs.FileInfo,
-	live bool,
+	now time.Time,
 	metadata *vendors.SessionMetadata,
-) (*parsedMember, bool) {
+) (*parsedMember, bool, bool) {
 	tPath := transcriptPath(root, row.ID)
 	key := transcriptCacheKey(row.ID, info)
 
 	if cached, extra, ok := lookupCachedConversation(key); ok {
+		live := isConversationLive(root, row, info, extra.LastAt, now)
 		applyConversationOverlay(cached, &extra, row, info, tPath, live, metadata)
-		return &parsedMember{row: row, parsed: cached, extra: extra}, true
+		return &parsedMember{row: row, parsed: cached, extra: extra}, live, true
 	}
 
 	f, err := currentReadSource().Open(tPath)
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
-	tr, parseErr := parseTranscript(f, live)
+	tr, parseErr := parseTranscript(f, false)
 	_ = f.Close()
 	if parseErr != nil || tr == nil {
-		return nil, false
+		return nil, false, false
 	}
+	live := isConversationLive(root, row, info, tr.LastAt, now)
 
 	entrypoint := vendors.AgentAgy
 	s := &session.Session{
@@ -278,6 +280,7 @@ func parseConversation(
 		InTurn:        inTurn,
 		Title:         cmp.Or(tr.Title, trTitle(tr.FirstRequest)),
 		LastReply:     tr.LastReply,
+		LastAt:        tr.LastAt,
 	}
 
 	parsed := &vendors.ParsedSession{
@@ -293,7 +296,18 @@ func parseConversation(
 
 	storeCachedConversation(key, parsed, extra)
 	applyConversationOverlay(parsed, &extra, row, info, tPath, live, metadata)
-	return &parsedMember{row: row, parsed: parsed, extra: extra}, true
+	return &parsedMember{row: row, parsed: parsed, extra: extra}, live, true
+}
+
+func isConversationLive(root string, row indexRow, info fs.FileInfo, lastAt, now time.Time) bool {
+	activity := lastAt
+	if activity.IsZero() {
+		activity = row.LastModified
+	}
+	if activity.IsZero() && info != nil {
+		activity = info.ModTime()
+	}
+	return isLive(root, row.ID, activity, now)
 }
 
 func applyConversationOverlay(
@@ -372,13 +386,18 @@ func fileURIToPath(raw string) string {
 	if p == "" {
 		return ""
 	}
-	if len(p) >= 3 && p[0] == '/' && isASCIIAlpha(p[1]) && p[2] == ':' {
+	hasDrive := len(p) >= 3 && p[0] == '/' && isASCIIAlpha(p[1]) && p[2] == ':'
+	if hasDrive {
 		p = p[1:]
 	}
-	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+	hasUNC := u.Host != "" && !strings.EqualFold(u.Host, "localhost")
+	if hasUNC {
 		p = "//" + u.Host + p
 	}
-	return filepath.FromSlash(p)
+	if hasDrive || hasUNC {
+		return filepath.FromSlash(p)
+	}
+	return p
 }
 
 func isASCIIAlpha(b byte) bool {
