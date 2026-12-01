@@ -156,7 +156,7 @@ func planDiscovery(ctx context.Context, opts DiscoverOptions) (*discoveryPlan, e
 	}
 	byAgent := map[string][]string{}
 	for _, file := range snapshot.Files {
-		if file.Agent != vendors.AgentOpenCode {
+		if file.Agent != vendors.AgentOpenCode && !(file.Agent == agentAgy && file.FamilyID == "database") {
 			byAgent[file.Agent] = append(byAgent[file.Agent], file.Path)
 		}
 	}
@@ -307,6 +307,38 @@ func planDiscovery(ctx context.Context, opts DiscoverOptions) (*discoveryPlan, e
 				continue
 			}
 			plan.families = append(plan.families, family{agent: vendors.AgentGrok, id: ref.ID, activityMs: activityMs, bytes: sourceBytes(members), grok: &ref})
+		}
+	}
+	if len(byAgent[agentAgy]) > 0 {
+		var agyDBBytes int64
+		filesByFamily := map[string][]string{}
+		familyOrder := []string{}
+		for _, file := range snapshot.Files {
+			if file.Agent != agentAgy {
+				continue
+			}
+			if file.FamilyID == "database" {
+				agyDBBytes += file.Size
+				continue
+			}
+			if _, exists := filesByFamily[file.FamilyID]; !exists {
+				familyOrder = append(familyOrder, file.FamilyID)
+			}
+			filesByFamily[file.FamilyID] = append(filesByFamily[file.FamilyID], file.Path)
+		}
+		var dbShare int64
+		if len(familyOrder) > 0 {
+			dbShare = agyDBBytes / int64(len(familyOrder))
+		}
+		for _, id := range familyOrder {
+			members := filesByFamily[id]
+			plan.families = append(plan.families, family{
+				agent:      agentAgy,
+				id:         id,
+				activityMs: newest(members),
+				bytes:      sourceBytes(members) + dbShare,
+				files:      members,
+			})
 		}
 	}
 
@@ -465,6 +497,7 @@ func (plan *discoveryPlan) run(ctx context.Context, yield func(Batch, error) boo
 func (plan *discoveryPlan) parseBatch(ctx context.Context, batch []family) ([]*session.Session, error) {
 	files := map[string][]string{}
 	var opencodeIDs []string
+	var agyIDs []string
 	var grokFamilies []grok.FamilyRef
 	var piInputs []pi.SessionInputs
 	for _, item := range batch {
@@ -478,6 +511,10 @@ func (plan *discoveryPlan) parseBatch(ctx context.Context, batch []family) ([]*s
 		}
 		if item.agent == vendors.AgentOpenCode {
 			opencodeIDs = append(opencodeIDs, item.id)
+			continue
+		}
+		if item.agent == agentAgy {
+			agyIDs = append(agyIDs, item.id)
 			continue
 		}
 		files[item.agent] = append(files[item.agent], item.files...)
@@ -545,6 +582,14 @@ func (plan *discoveryPlan) parseBatch(ctx context.Context, batch []family) ([]*s
 		}
 		metadata[vendors.AgentOpenCode] = plan.metadata[vendors.AgentOpenCode]
 	}
+	for _, id := range agyIDs {
+		items, agyMetadata, err := collector.LoadVendorFamily(ctx, agentAgy, id)
+		if err != nil {
+			return nil, err
+		}
+		parsed = append(parsed, items...)
+		metadata[agentAgy] = mergeMetadata(metadata[agentAgy], agyMetadata)
+	}
 	return collector.FinalizeBatch(ctx, parsed, metadata)
 }
 
@@ -555,6 +600,9 @@ func mergeMetadata(base, overlay *vendors.SessionMetadata) *vendors.SessionMetad
 	for _, source := range []*vendors.SessionMetadata{base, overlay} {
 		if source == nil {
 			continue
+		}
+		if source.LivenessChecked {
+			merged.LivenessChecked = true
 		}
 		for id, enrichment := range source.Sessions {
 			merged.Sessions[id] = enrichment

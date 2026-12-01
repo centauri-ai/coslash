@@ -99,6 +99,17 @@ func subagentStatus(
 	if child.Stopped {
 		return session.SubagentAborted
 	}
+	if child.Session.Agent == agentAgy {
+		if !child.InTurn {
+			return session.SubagentReturned
+		}
+		if useLiveStatus && metadata != nil && metadata.LivenessChecked {
+			if enrichment := metadata.Lookup(child.Session.ID); enrichment == nil || enrichment.Live == "" {
+				return session.SubagentAborted
+			}
+		}
+		return session.SubagentRunning
+	}
 	if child.Session.Agent == vendors.AgentOpenCode && child.InTurn {
 		return session.SubagentRunning
 	}

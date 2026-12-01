@@ -63,7 +63,15 @@ func activeSnapshot(ctx context.Context, home string, now time.Time) (map[string
 		dataHome = filepath.Join(home, ".local", "share")
 	}
 	openCodeDB := inventory.OpenCodeDatabasePath(home)
-	roots = append(roots, filepath.Join(dataHome, "opencode"), openCodeDB, openCodeDB+"-wal")
+	agyRoot := inventory.AgyRoot(home)
+	agyDB := filepath.Join(agyRoot, "conversation_summaries.db")
+	agyBrain := filepath.Join(agyRoot, "brain")
+	roots = append(roots, filepath.Join(dataHome, "opencode"), openCodeDB, openCodeDB+"-wal", agyDB, agyDB+"-wal", agyBrain)
+
+	inventorySnapshot, err := scanLocalInventory(ctx, inventory.Options{Home: home, OpenCodeDB: openCodeDB, Now: now})
+	if err != nil {
+		return nil, err
+	}
 	snapshot := make(map[string]string)
 	for _, root := range roots {
 		info, err := os.Stat(root)
@@ -73,17 +81,53 @@ func activeSnapshot(ctx context.Context, home string, now time.Time) (map[string
 		}
 		snapshot["root:"+root] = fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
 	}
-	inventorySnapshot, err := scanLocalInventory(ctx, inventory.Options{Home: home, OpenCodeDB: openCodeDB, Now: now})
-	if err != nil {
-		return nil, err
-	}
 	cutoff := now.Add(-activePollWindow).UnixMilli()
 	for _, file := range inventorySnapshot.Files {
 		if file.ModTimeMs >= cutoff {
 			snapshot["session:"+file.Agent+"\x00"+file.Path] = fmt.Sprintf("%d:%d", file.ModTimeMs, file.Size)
 		}
 	}
+	recordActiveAgyBrainTranscripts(agyRoot, agyBrain, cutoff, snapshot)
 	return snapshot, nil
+}
+
+func recordActiveAgyBrainTranscripts(agyRoot, agyBrain string, cutoff int64, snapshot map[string]string) {
+	rootInfo, err := os.Lstat(agyRoot)
+	if err == nil && rootInfo.Mode()&os.ModeSymlink != 0 {
+		rootInfo, err = os.Stat(agyRoot)
+	}
+	if err != nil || !rootInfo.IsDir() {
+		return
+	}
+	brainInfo, err := os.Lstat(agyBrain)
+	if err != nil || brainInfo.Mode()&os.ModeSymlink != 0 || !brainInfo.IsDir() {
+		return
+	}
+	entries, err := os.ReadDir(agyBrain)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		sysDir := filepath.Join(agyBrain, entry.Name(), ".system_generated")
+		logsDir := filepath.Join(sysDir, "logs")
+		if info, err := os.Lstat(sysDir); err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			continue
+		}
+		if info, err := os.Lstat(logsDir); err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			continue
+		}
+		transcript := filepath.Join(logsDir, "transcript_full.jsonl")
+		info, err := os.Lstat(transcript)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if modTimeMs := info.ModTime().UnixMilli(); modTimeMs >= cutoff {
+			snapshot["session:agy\x00"+transcript] = fmt.Sprintf("%d:%d", modTimeMs, info.Size())
+		}
+	}
 }
 
 func activeSnapshotChanged(previous, current map[string]string, now time.Time) bool {

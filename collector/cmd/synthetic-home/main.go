@@ -170,7 +170,7 @@ func generate(opts options) (*manifest, error) {
 		}
 		g.projects = append(g.projects, workspace)
 	}
-	for stream, write := range []func(source) error{g.writeCodex, g.writeClaude, g.writeOpenCode, g.writeCursor} {
+	for stream, write := range []func(source) error{g.writeCodex, g.writeClaude, g.writeOpenCode, g.writeCursor, g.writeAgy} {
 		if err := write(newSource(opts.seed, uint64(stream)+1)); err != nil {
 			return nil, err
 		}
