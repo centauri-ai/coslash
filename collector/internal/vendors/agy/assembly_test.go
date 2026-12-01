@@ -306,7 +306,22 @@ func TestAsmCorruptTranscriptIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Collect with corrupt sibling failed: %v", err)
 	}
-	if len(parsed) != 1 || parsed[0].Session.ID != "c6dbb731-3fb5-4aa4-8c46-9a5712ee1d9b" {
+	// Malformed transcript lines are skipped, so the corrupt conversation may
+	// appear as an empty session; it must never hide or alter the valid one.
+	var valid *vendors.ParsedSession
+	for _, session := range parsed {
+		switch session.Session.ID {
+		case "c6dbb731-3fb5-4aa4-8c46-9a5712ee1d9b":
+			valid = session
+		case corruptID:
+			if session.Session.SessionDetails.Turns != 0 {
+				t.Fatalf("corrupt transcript produced turns: %+v", session.Session.SessionDetails)
+			}
+		default:
+			t.Fatalf("unexpected session %q", session.Session.ID)
+		}
+	}
+	if valid == nil || valid.Session.SessionDetails.Turns == 0 {
 		t.Fatalf("Collect = %+v, want valid sibling preserved", parsed)
 	}
 }
