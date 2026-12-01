@@ -67,9 +67,13 @@ with device-code authorization. Copy the MCP URL from Hub Settings → Coding
 agents. It requests `hub:read` by default. Repeat
 `--scope SCOPE` to request additional access, for example
 `coslash hub login --scope hub:write --scope hub:share`; review the requested
-scopes in Hub before the CLI stores its separate Hub credential. Search session
-text with `coslash hub search "retry backoff"`; use `coslash hub call` for other
-tools. On macOS, the CLI stores its encryption key in Keychain and the encrypted
+scopes in Hub before the CLI stores its separate Hub credential. The Hub
+commands mirror the local ones: `coslash hub sessions [query] [--agent A]
+[--limit N] [--space S]` lists sessions, `coslash hub handoff <id> [--space S]`
+prints a handoff, and `coslash hub search <query> [--limit N] [--space S]`
+searches session text. `--space` defaults to your own sessions. `coslash hub
+tools` prints every tool schema, and `coslash hub call <tool> '<json>'` calls any
+tool; all of these print JSON except `handoff`. On macOS, the CLI stores its encryption key in Keychain and the encrypted
 credential in a private `0600` file under `$COSLASH_HOME/hub-credentials`.
 
 `coslash hub auth status [--json]` checks the saved connection without starting a
@@ -111,7 +115,9 @@ the intended account can read the expected sessions.
 
 ## Command reference
 
-Run `coslash --help` for the full command list. These commands support local session workflows:
+Run `coslash --help` for the full command list. These commands support local session workflows.
+
+A session `<id>` is the `id` that `coslash sessions` prints, `<agent>:<session>`, for example `claude:3f2a…`. Local needs the agent prefix because session IDs are unique only within one agent's storage. A bare session ID works when exactly one agent has it. `handoff`, `send`, and `review` use the calling agent's own session when you omit the `<id>`; Claude Code and Codex expose it through `CLAUDE_CODE_SESSION_ID` and `CODEX_SESSION_ID`.
 
 | Command | Effect |
 | --- | --- |
@@ -119,10 +125,11 @@ Run `coslash --help` for the full command list. These commands support local ses
 | `coslash ui-url` | Print the authenticated web UI URL of the running app, also after `--background` or `--no-open` startup. Use the same `COSLASH_HOME` as the running app. |
 | `coslash search <query> [--limit N] --json` | Ranked Local content and decision search; default limit 10. Supports `repo:`, exact `agent:`, and `since:` (YYYY-MM-DD or epoch milliseconds). Browser-only prefixes are rejected. |
 | `coslash search --status [sourceId/agent/sessionId] --json` | Index readiness and optional session coverage (`full`, `partial`, `record`, or `absent`). |
-| `coslash sessions [query] --json` | List local sessions as JSON. The query filters by title, repository, branch, or agent. An exact session ID or `<agent>:<session>` selector returns only that session. |
-| `coslash handoff <agent>:<session>` | Print the handoff Markdown for a selector from `coslash sessions`. |
-| `coslash send <agent>:<session> --to claude\|codex\|opencode\|cursor\|pi\|grok [--access read-only\|workspace-write] [--] [message]` | Start the target agent in the working directory of the session, with the handoff. Linux supports Claude/Codex with an explicit task, defaults to read-only, and prints the result; `--access workspace-write` permits edits within the source directory. On macOS and Windows, sends open the configured terminal with an optional first task. For Cursor, coSlash copies both to the clipboard. Paste them into the new Cursor CLI session. |
-| `coslash review <agent>:<session> --with claude\|codex\|opencode\|cursor\|pi\|grok` | Start a review of a local session with an installed agent. |
+| `coslash sessions [query] [--agent A] [--limit N]` | Print `{"items": [...]}`, newest first, 20 by default, with `id`, `title`, `agent`, `status`, `repo`, `branch`, and `updated_at`. The query filters by title, repository, branch, or agent. An exact session `<id>` returns only that session. |
+| `coslash handoff [<id>]` | Print the handoff Markdown of a session. |
+| `coslash send [<id>] --to claude\|codex\|opencode\|cursor\|pi\|grok [--access read-only\|workspace-write] [--] [message]` | Start the target agent in the working directory of the session, with the handoff. Linux supports Claude/Codex with an explicit task, defaults to read-only, and prints the result; `--access workspace-write` permits edits within the source directory. On macOS and Windows, sends open the configured terminal with an optional first task. For Cursor, coSlash copies both to the clipboard. Paste them into the new Cursor CLI session. |
+| `coslash review [<id>] --with claude\|codex\|opencode\|cursor\|pi\|grok` | Start a review of a local session with an installed agent. |
+| `coslash review status [<id>]` | Print the review's `{status, result, error}` as JSON. |
 | `coslash doctor` / `coslash status` | Check session sources, agent CLIs, local storage, Hub sync health, and the `coslash:` link handler. |
 | `coslash doctor --json` / `coslash status --json` | Print the same diagnostics as JSON, including Hub origin, pairing, last check-in, content-free queue counts, and link-handler state. |
 | `coslash doctor --fix-links [--yes]` | On macOS, list stale URL handlers; add `--yes` to unregister the listed bundles. |
@@ -132,7 +139,7 @@ Run `coslash --help` for the full command list. These commands support local ses
 On Linux, `send` runs Claude Code or Codex without a terminal, requires an explicit
 task, and waits up to 30 minutes for its result. Access defaults to read-only;
 use `--access workspace-write` before the task to authorize edits in the source
-working directory. For example: `coslash send '<agent>:<session>' --to claude --access workspace-write -- 'Review plan.md and append findings.'`
+working directory. For example: `coslash send codex:<session> --to claude --access workspace-write -- 'Review plan.md and append findings.'`
 Use `--` before flag-looking task text. Stopping the command or Local cancels its
 agent and descendants; results are returned directly, without a job store or
 status/log commands. After a connection failure, inspect any edits before

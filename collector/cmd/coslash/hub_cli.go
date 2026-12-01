@@ -14,15 +14,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/centauri-ai/coslash/collector/internal/hubclient"
 	"github.com/centauri-ai/coslash/collector/internal/settings"
 )
 
 const (
-	hubUsage                    = "usage: coslash hub login [--hub URL] [--scope SCOPE ...] | logout | auth status [--json] | tools [--json] | search <query> | call <tool> --json '{…}'"
+	hubUsage                    = "usage: coslash hub login [--hub URL] [--scope SCOPE ...] | logout | auth status [--json] | sessions [query] [--agent A] [--limit N] [--space S] | handoff <id> [--space S] | search <query> [--limit N] [--space S] | tools | call <tool> '{…}'"
 	hubDefaultURL               = "https://hub.coslash.io/mcp"
 	hubAgentKeychainService     = "ai.coslash.hub-agent"
 	hubAgentKeychainAccount     = "default"
@@ -109,22 +111,38 @@ func (c *hubAgentCLI) run(ctx context.Context, args []string) error {
 		}
 		return c.logout(ctx)
 	case "tools":
-		if len(args) > 2 || len(args) == 2 && args[1] != "--json" {
+		if len(args) != 1 {
 			return errors.New(hubUsage)
 		}
-		return c.listTools(ctx, len(args) == 2)
+		return c.listTools(ctx)
+	case "sessions":
+		query, arguments, err := parseHubQueryArgs(args[1:], "agent", "limit", "space")
+		if err != nil {
+			return err
+		}
+		if query != "" {
+			arguments["q"] = query
+		}
+		return c.callTool(ctx, "coslash_list_sessions", mustMarshalHubArguments(arguments))
+	case "handoff":
+		id, arguments, err := parseHubQueryArgs(args[1:], "space")
+		if err != nil || id == "" || strings.Contains(id, " ") {
+			return errors.New(hubUsage)
+		}
+		arguments["id"] = id
+		return c.printHandoff(ctx, mustMarshalHubArguments(arguments))
 	case "search":
-		query := strings.TrimSpace(strings.Join(args[1:], " "))
-		if query == "" {
+		query, arguments, err := parseHubQueryArgs(args[1:], "limit", "space")
+		if err != nil || query == "" {
 			return errors.New(hubUsage)
 		}
-		arguments, _ := json.Marshal(map[string]string{"query": query})
-		return c.callTool(ctx, "coslash_search_sessions", arguments)
+		arguments["query"] = query
+		return c.callTool(ctx, "coslash_search_sessions", mustMarshalHubArguments(arguments))
 	case "call":
-		if len(args) != 4 || args[2] != "--json" || !validHubToolName(args[1]) {
+		if len(args) != 3 || !validHubToolName(args[1]) {
 			return errors.New(hubUsage)
 		}
-		arguments := json.RawMessage(args[3])
+		arguments := json.RawMessage(args[2])
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(arguments, &object); err != nil || object == nil {
 			return errors.New("tool arguments must be a JSON object")
@@ -514,7 +532,40 @@ func (c *hubAgentCLI) logoutInTransaction(ctx context.Context) error {
 	return nil
 }
 
-func (c *hubAgentCLI) listTools(ctx context.Context, asJSON bool) error {
+// parseHubQueryArgs splits words from the named --flag value pairs. Words
+// join into one query; --limit must be a positive integer.
+func parseHubQueryArgs(args []string, flags ...string) (string, map[string]any, error) {
+	arguments := map[string]any{}
+	var words []string
+	for index := 0; index < len(args); index++ {
+		name, isFlag := strings.CutPrefix(args[index], "--")
+		if !isFlag {
+			words = append(words, args[index])
+			continue
+		}
+		if !slices.Contains(flags, name) || index+1 == len(args) {
+			return "", nil, errors.New(hubUsage)
+		}
+		index++
+		if name != "limit" {
+			arguments[name] = args[index]
+			continue
+		}
+		limit, err := strconv.Atoi(args[index])
+		if err != nil || limit < 1 {
+			return "", nil, errors.New(hubUsage)
+		}
+		arguments[name] = limit
+	}
+	return strings.TrimSpace(strings.Join(words, " ")), arguments, nil
+}
+
+func mustMarshalHubArguments(arguments map[string]any) json.RawMessage {
+	data, _ := json.Marshal(arguments)
+	return data
+}
+
+func (c *hubAgentCLI) listTools(ctx context.Context) error {
 	result, err := c.mcpRequest(ctx, "tools/list", map[string]any{})
 	if err != nil {
 		return err
@@ -527,29 +578,11 @@ func (c *hubAgentCLI) listTools(ctx context.Context, asJSON bool) error {
 	if !ok {
 		return errors.New("Hub returned an invalid tools/list result")
 	}
-	var tools []struct {
-		Name        string `json:"name"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
-	}
+	var tools []any
 	if err := json.Unmarshal(rawTools, &tools); err != nil {
 		return errors.New("Hub returned an invalid tools/list result")
 	}
-	if asJSON {
-		var value any
-		if err := json.Unmarshal(rawTools, &value); err != nil {
-			return errors.New("Hub returned an invalid tools/list result")
-		}
-		return writeHubJSON(c.output, value)
-	}
-	for _, tool := range tools {
-		if tool.Title != "" {
-			fmt.Fprintf(c.output, "%s\t%s\n", tool.Name, tool.Title)
-		} else {
-			fmt.Fprintln(c.output, tool.Name)
-		}
-	}
-	return nil
+	return writeHubJSON(c.output, tools)
 }
 
 func (c *hubAgentCLI) callTool(ctx context.Context, name string, arguments json.RawMessage) error {
@@ -564,15 +597,47 @@ func (c *hubAgentCLI) callTool(ctx context.Context, name string, arguments json.
 	if result.IsError {
 		code, data := hubToolError(payload)
 		if code != "CONFIRMATION_REQUIRED" {
-			_ = writeHubJSON(c.output, payload)
-			if code == "" {
-				return fmt.Errorf("Hub tool %s failed", name)
-			}
-			return fmt.Errorf("Hub tool %s failed (%s)", name, safeHubErrorCode(code))
+			return c.toolFailure(name, payload)
 		}
 		return c.confirmToolCall(ctx, name, arguments, data)
 	}
 	return writeHubJSON(c.output, payload)
+}
+
+func (c *hubAgentCLI) toolFailure(name string, payload any) error {
+	_ = writeHubJSON(c.output, payload)
+	code, _ := hubToolError(payload)
+	if code == "" {
+		return fmt.Errorf("Hub tool %s failed", name)
+	}
+	return fmt.Errorf("Hub tool %s failed (%s)", name, safeHubErrorCode(code))
+}
+
+// printHandoff prints the handoff Markdown, like the local handoff command,
+// without the terminal control characters that untrusted session text can hold.
+func (c *hubAgentCLI) printHandoff(ctx context.Context, arguments json.RawMessage) error {
+	const name = "coslash_get_handoff"
+	result, err := c.mcpToolCall(ctx, name, arguments)
+	if err != nil {
+		return err
+	}
+	payload, err := hubToolPayload(result)
+	if err != nil {
+		return err
+	}
+	object, _ := payload.(map[string]any)
+	handoff, ok := object["handoff"].(string)
+	if result.IsError || !ok {
+		return c.toolFailure(name, payload)
+	}
+	handoff = strings.Map(func(character rune) rune {
+		if character != '\n' && character != '\t' && (unicode.IsControl(character) || unicode.Is(unicode.Cf, character)) {
+			return -1
+		}
+		return character
+	}, handoff)
+	_, err = fmt.Fprintln(c.output, strings.TrimSuffix(handoff, "\n"))
+	return err
 }
 
 type hubMCPToolResult struct {

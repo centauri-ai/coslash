@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -235,19 +236,25 @@ func (client *localAPIClient) request(method, path string, body io.Reader) ([]by
 }
 
 func sessionsUsage() string {
-	return "usage: coslash sessions [query] [--agent " + sessionAgentPipeList() + "] [--recent N] --json"
+	return "usage: coslash sessions [query] [--agent " + sessionAgentPipeList() + "] [--limit N]"
 }
 
+const (
+	handoffUsage      = "usage: coslash handoff [<id>]"
+	reviewStatusUsage = "usage: coslash review status [<id>]"
+	defaultListLimit  = 20
+)
+
 func sendUsage() string {
-	return "usage: coslash send <agent>:<session> --to " + agentPipeList() + " [--access read-only|workspace-write] [--] [message]"
+	return "usage: coslash send [<id>] --to " + agentPipeList() + " [--access read-only|workspace-write] [--] [message]"
 }
 
 func reviewUsage() string {
-	return "usage: coslash review <agent>:<session> --with " + agentPipeList()
+	return "usage: coslash review [<id>] --with " + agentPipeList()
 }
 
 func reviewHelp() string {
-	return reviewUsage() + " | coslash review status <agent>:<session> --json"
+	return reviewUsage() + " | coslash review status [<id>]"
 }
 
 var cliCommandHelp = []struct {
@@ -259,7 +266,7 @@ var cliCommandHelp = []struct {
 	{"connect", "pair this Local with Hub", "coslash connect <code> --hub <origin> [--json]"},
 	{"sessions", "list local sessions as JSON", sessionsUsage()},
 	{"search", "search local session content and decisions", searchUsage},
-	{"handoff", "print a session handoff", "coslash handoff <agent>:<session>"},
+	{"handoff", "print a session handoff", handoffUsage},
 	{"send", "start an agent with a session handoff", sendUsage()},
 	{"review", "review a session with another agent", reviewHelp()},
 	{"doctor", "check local setup and Hub sync health", "coslash doctor [--json] [--fix-links [--yes]]"},
@@ -327,7 +334,7 @@ func runCLI(stdout, stderr io.Writer, args []string) int {
 		return 0
 	}
 	if len(args) == 3 && args[0] == "review" && args[1] == "status" && (args[2] == "--help" || args[2] == "-h") {
-		fmt.Fprintln(stdout, "usage: coslash review status <agent>:<session> --json")
+		fmt.Fprintln(stdout, reviewStatusUsage)
 		return 0
 	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
@@ -341,7 +348,7 @@ func runCLI(stdout, stderr io.Writer, args []string) int {
 		case "sessions":
 			fmt.Fprintln(stdout, sessionsUsage())
 		case "handoff":
-			fmt.Fprintln(stdout, "usage: coslash handoff <agent>:<session>")
+			fmt.Fprintln(stdout, handoffUsage)
 		case "send":
 			fmt.Fprintln(stdout, sendUsage())
 		case "review":
@@ -419,27 +426,24 @@ func runUIURL(stdout io.Writer, args []string) error {
 }
 
 func runSessions(stdout io.Writer, args []string) error {
-	jsonOutput := false
 	query := ""
 	agentFilter := ""
-	recent := 0
+	limit := defaultListLimit
 	usage := errors.New(sessionsUsage())
 	for index := 0; index < len(args); index++ {
 		argument := args[index]
 		switch {
-		case argument == "--json":
-			jsonOutput = true
 		case argument == "--agent" && index+1 < len(args):
 			index++
 			agentFilter = args[index]
 			if !validSessionAgent(agentFilter) {
 				return usage
 			}
-		case argument == "--recent" && index+1 < len(args):
+		case argument == "--limit" && index+1 < len(args):
 			index++
 			var err error
-			recent, err = strconv.Atoi(args[index])
-			if err != nil || recent < 1 {
+			limit, err = strconv.Atoi(args[index])
+			if err != nil || limit < 1 {
 				return usage
 			}
 		case strings.HasPrefix(argument, "-"):
@@ -449,9 +453,6 @@ func runSessions(stdout io.Writer, args []string) error {
 		default:
 			return usage
 		}
-	}
-	if !jsonOutput {
-		return usage
 	}
 	client, err := newLocalAPIClient()
 	if err != nil {
@@ -476,29 +477,23 @@ func runSessions(stdout io.Writer, args []string) error {
 			return err
 		}
 	}
-	filtered := make([]cliSession, 0, len(sessions))
+	items := make([]cliSession, 0, len(sessions))
 	for _, value := range sessions {
 		if (exact || sessionMatches(value, query)) && (agentFilter == "" || value.Agent == agentFilter) {
-			filtered = append(filtered, cliSession{
-				Selector: value.Agent + ":" + value.ID,
-				ID:       value.ID, Name: value.Name, Agent: value.Agent, Status: value.Status,
-				Repository: value.Repository, Branch: value.Branch, LastActivityTime: value.LastActivityTime,
+			items = append(items, cliSession{
+				ID: value.Agent + ":" + value.ID, Title: value.Name, Agent: value.Agent, Status: value.Status,
+				Repository: value.Repository, Branch: value.Branch, lastActivity: value.LastActivityTime,
+				UpdatedAt: time.UnixMilli(value.LastActivityTime).UTC().Format(time.RFC3339),
 			})
 		}
 	}
-	if recent > 0 {
-		slices.SortFunc(filtered, func(left, right cliSession) int {
-			if left.LastActivityTime > right.LastActivityTime {
-				return -1
-			}
-			if left.LastActivityTime < right.LastActivityTime {
-				return 1
-			}
-			return strings.Compare(left.Selector, right.Selector)
-		})
-		filtered = filtered[:min(recent, len(filtered))]
-	}
-	return json.NewEncoder(stdout).Encode(filtered)
+	slices.SortFunc(items, func(left, right cliSession) int {
+		if left.lastActivity != right.lastActivity {
+			return cmp.Compare(right.lastActivity, left.lastActivity)
+		}
+		return strings.Compare(left.ID, right.ID)
+	})
+	return json.NewEncoder(stdout).Encode(map[string][]cliSession{"items": items[:min(limit, len(items))]})
 }
 
 func requestSessions(client *localAPIClient, path string) ([]session.Session, error) {
@@ -514,14 +509,72 @@ func requestSessions(client *localAPIClient, path string) ([]session.Session, er
 }
 
 type cliSession struct {
-	Selector         string  `json:"selector"`
-	ID               string  `json:"id"`
-	Name             *string `json:"name"`
-	Agent            string  `json:"agent"`
-	Status           *string `json:"status"`
-	Repository       *string `json:"repo"`
-	Branch           *string `json:"branch"`
-	LastActivityTime int64   `json:"mtime"`
+	ID           string  `json:"id"`
+	Title        *string `json:"title"`
+	Agent        string  `json:"agent"`
+	Status       *string `json:"status"`
+	Repository   *string `json:"repo"`
+	Branch       *string `json:"branch"`
+	UpdatedAt    string  `json:"updated_at"`
+	lastActivity int64
+}
+
+// currentSessionVariables name the environment variable through which each
+// agent tells child processes which session is running.
+var currentSessionVariables = []struct{ agent, variable string }{
+	{vendors.AgentClaude, "CLAUDE_CODE_SESSION_ID"},
+	{vendors.AgentCodex, "CODEX_SESSION_ID"},
+}
+
+func currentSessionID() (string, error) {
+	var ids []string
+	for _, current := range currentSessionVariables {
+		if id := strings.TrimSpace(os.Getenv(current.variable)); id != "" {
+			ids = append(ids, current.agent+":"+id)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return "", errors.New("no current agent session; pass a session <id>")
+	case 1:
+		return ids[0], nil
+	}
+	return "", fmt.Errorf("more than one current agent session (%s); pass a session <id>", strings.Join(ids, ", "))
+}
+
+// resolveSessionID accepts <agent>:<id>, a bare ID that exactly one agent
+// knows, or "" for the calling agent's own session.
+func resolveSessionID(client *localAPIClient, value string) (string, string, error) {
+	if value == "" {
+		current, err := currentSessionID()
+		if err != nil {
+			return "", "", err
+		}
+		value = current
+	}
+	if agent, id, ok := parseLocalSessionSelector(value); ok {
+		return agent, id, nil
+	}
+	var matches []string
+	for _, agent := range slices.Concat(localAgents, []string{vendors.AgentAgy}) {
+		sessions, err := requestSessions(client, "/api/sessions?agent="+agent+"&id="+url.QueryEscape(value))
+		if err != nil {
+			return "", "", err
+		}
+		if len(sessions) > 0 {
+			matches = append(matches, agent)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", "", errors.New("session not found")
+	case 1:
+		return matches[0], value, nil
+	}
+	for index, agent := range matches {
+		matches[index] = agent + ":" + value
+	}
+	return "", "", fmt.Errorf("session %s matches %s; pass one of them", value, strings.Join(matches, ", "))
 }
 
 func parseLocalSessionSelector(value string) (string, string, bool) {
@@ -550,14 +603,14 @@ func sessionMatches(value session.Session, query string) bool {
 }
 
 func runHandoff(stdout io.Writer, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: coslash handoff <agent>:<session>")
-	}
-	agent, id, ok := parseLocalSessionSelector(args[0])
-	if !ok {
-		return fmt.Errorf("usage: coslash handoff <agent>:<session>")
+	if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		return errors.New(handoffUsage)
 	}
 	client, err := newLocalAPIClient()
+	if err != nil {
+		return err
+	}
+	agent, id, err := resolveSessionID(client, strings.Join(args, ""))
 	if err != nil {
 		return err
 	}
@@ -576,18 +629,18 @@ func runHandoff(stdout io.Writer, args []string) error {
 }
 
 func runSend(stdout io.Writer, args []string) error {
-	if len(args) < 3 || args[1] != "--to" {
+	reference := ""
+	if len(args) > 0 && args[0] != "--to" {
+		reference, args = args[0], args[1:]
+	}
+	if len(args) < 2 || args[0] != "--to" {
 		return errors.New(sendUsage())
 	}
-	agent, id, ok := parseLocalSessionSelector(args[0])
-	if !ok {
-		return errors.New(sendUsage())
-	}
-	target := args[2]
+	target := args[1]
 	if !validAgent(target) {
 		return fmt.Errorf("--to must be %s", agentCommaList())
 	}
-	messageArgs, access := args[3:], ""
+	messageArgs, access := args[2:], ""
 	if len(messageArgs) > 0 && messageArgs[0] == "--access" {
 		if len(messageArgs) < 2 || runtime.GOOS != "linux" || (messageArgs[1] != "read-only" && messageArgs[1] != "workspace-write") {
 			return errors.New(sendUsage())
@@ -602,6 +655,11 @@ func runSend(stdout io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	agent, id, err := resolveSessionID(client, reference)
+	if err != nil {
+		return err
+	}
+	sessionID := agent + ":" + id
 	path := "/api/send?agent=" + url.QueryEscape(agent) + "&id=" + url.QueryEscape(id) + "&to=" + url.QueryEscape(target)
 	if access != "" {
 		path += "&access=" + url.QueryEscape(access)
@@ -614,13 +672,13 @@ func runSend(stdout io.Writer, args []string) error {
 		}
 		return err
 	}
-	if handled, err := writeSendResult(stdout, data, target, args[0]); handled {
+	if handled, err := writeSendResult(stdout, data, target, sessionID); handled {
 		return err
 	}
 	if target == vendors.AgentCursor {
-		fmt.Fprintf(stdout, "Success: started Cursor for session %s; paste the copied handoff into Cursor.\n", args[0])
+		fmt.Fprintf(stdout, "Success: started Cursor for session %s; paste the copied handoff into Cursor.\n", sessionID)
 	} else {
-		fmt.Fprintf(stdout, "Success: started %s for session %s\n", target, args[0])
+		fmt.Fprintf(stdout, "Success: started %s for session %s\n", target, sessionID)
 	}
 	return nil
 }
@@ -629,7 +687,7 @@ type localAPITransportError struct{ error }
 
 func (err *localAPITransportError) Unwrap() error { return err.error }
 
-func writeSendResult(stdout io.Writer, data []byte, target, selector string) (bool, error) {
+func writeSendResult(stdout io.Writer, data []byte, target, sessionID string) (bool, error) {
 	if len(data) == 0 {
 		return false, nil
 	}
@@ -649,7 +707,7 @@ func writeSendResult(stdout io.Writer, data []byte, target, selector string) (bo
 		_, err := fmt.Fprintln(stdout, strings.TrimSuffix(*result.Output, "\n"))
 		return true, err
 	}
-	_, err := fmt.Fprintf(stdout, "Success: completed %s task for session %s\n", target, selector)
+	_, err := fmt.Fprintf(stdout, "Success: completed %s task for session %s\n", target, sessionID)
 	return true, err
 }
 
@@ -666,14 +724,14 @@ func runReview(stdout io.Writer, args []string) error {
 	if len(args) > 0 && args[0] == "status" {
 		return runReviewStatus(stdout, args[1:])
 	}
-	if len(args) != 3 || args[1] != "--with" {
+	reference := ""
+	if len(args) == 3 {
+		reference, args = args[0], args[1:]
+	}
+	if len(args) != 2 || args[0] != "--with" {
 		return errors.New(reviewUsage())
 	}
-	agent, id, ok := parseLocalSessionSelector(args[0])
-	if !ok {
-		return errors.New(reviewUsage())
-	}
-	reviewer := args[2]
+	reviewer := args[1]
 	if !validAgent(reviewer) {
 		return fmt.Errorf("--with must be %s", agentCommaList())
 	}
@@ -684,23 +742,27 @@ func runReview(stdout io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	agent, id, err := resolveSessionID(client, reference)
+	if err != nil {
+		return err
+	}
 	path := "/api/reviews?source=local&agent=" + url.QueryEscape(agent) + "&id=" + url.QueryEscape(id) + "&reviewer=" + url.QueryEscape(reviewer)
 	if _, err := client.request(http.MethodPost, path, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Success: started %s review for session %s\n", reviewer, args[0])
+	fmt.Fprintf(stdout, "Success: started %s review for session %s:%s\n", reviewer, agent, id)
 	return nil
 }
 
 func runReviewStatus(stdout io.Writer, args []string) error {
-	if len(args) != 2 || args[1] != "--json" {
-		return fmt.Errorf("usage: coslash review status <agent>:<session> --json")
-	}
-	agent, id, ok := parseLocalSessionSelector(args[0])
-	if !ok {
-		return fmt.Errorf("usage: coslash review status <agent>:<session> --json")
+	if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		return errors.New(reviewStatusUsage)
 	}
 	client, err := newLocalAPIClient()
+	if err != nil {
+		return err
+	}
+	agent, id, err := resolveSessionID(client, strings.Join(args, ""))
 	if err != nil {
 		return err
 	}
