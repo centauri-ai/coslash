@@ -253,7 +253,11 @@ func runDirectedReview(parent context.Context, store *directedhandoff.Store, rec
 	if record.SourceID == localSourceID {
 		result, err = directedLocalReview(ctx, review.Launch{Reviewer: record.TargetAgent, WorkingDirectory: origin.WorkingDirectory, CommitSHAs: origin.CommitSHAs, Name: "Review " + record.SourceSessionID, Prompt: prompt})
 	} else {
-		result, err = remote.Review(ctx, alias, record.TargetAgent, origin.WorkingDirectory, "Review "+record.SourceSessionID, prompt)
+		var snapshot string
+		snapshot, err = launch.ReviewSnapshot(ctx, alias, origin.WorkingDirectory, origin.CommitSHAs)
+		if err == nil {
+			result, err = remote.Review(ctx, alias, record.TargetAgent, origin.WorkingDirectory, "Review "+record.SourceSessionID, prompt+snapshot)
+		}
 	}
 	if err != nil {
 		log.Printf("directed review %s: %v", record.ID, err)
