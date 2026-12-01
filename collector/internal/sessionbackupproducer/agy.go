@@ -451,9 +451,9 @@ func queryAllAgyRows(ctx context.Context, dbPath string) (map[string]agyRawMembe
 			parentID = ""
 		}
 		encoded, err := sessionbackupv1.FreezeDatabaseRows(sessionbackupv1.DatabaseRows{
-			Database: "conversation_summaries",
+			Database: sessionbackupv1.AgyIndexDatabase,
 			Tables: []sessionbackupv1.DatabaseTable{{
-				Name:    "conversation_summaries",
+				Name:    sessionbackupv1.AgyIndexDatabase,
 				Columns: columns,
 				Rows:    []sessionbackupv1.DatabaseRow{{MemberID: id, Values: values2}},
 			}},
