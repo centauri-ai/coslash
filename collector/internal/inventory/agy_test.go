@@ -20,10 +20,16 @@ import (
 const agyTestDDL = `
 CREATE TABLE conversation_summaries (
 	conversation_id TEXT PRIMARY KEY,
-	title TEXT,
-	last_modified_time INTEGER,
-	parent_conversation_id TEXT,
-	battle_id TEXT
+	title TEXT NOT NULL DEFAULT '',
+	last_modified_time TEXT NOT NULL DEFAULT '',
+	parent_conversation_id TEXT NOT NULL DEFAULT '',
+	battle_id TEXT NOT NULL DEFAULT '',
+	workspace_uris TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT '',
+	step_count INTEGER NOT NULL DEFAULT 0,
+	killed NUMERIC NOT NULL DEFAULT 0,
+	not_fully_idle NUMERIC NOT NULL DEFAULT 0,
+	raw_summary BLOB
 );`
 
 type agyTestRow struct {
@@ -106,7 +112,7 @@ func fileSHA256(t *testing.T, p string) string {
 func agySnapshotFingerprint(s *Snapshot) string {
 	h := sha256.New()
 	for _, f := range s.Files {
-		if f.Agent == "agy" {
+		if f.Agent == vendors.AgentAgy {
 			fmt.Fprintf(h, "%s:%d:%d\n", f.Path, f.Size, f.ModTimeMs)
 		}
 	}
@@ -175,7 +181,7 @@ func TestAgyInventoryStatsIndexWalAndListedTranscripts(t *testing.T) {
 		t.Fatalf("files=%d (%+v), skipped=%d", len(snapshot.Files), snapshot.Files, snapshot.Skipped)
 	}
 	report := snapshot.Inventory()
-	if len(report.Agents) != 1 || report.Agents[0].Agent != "agy" || report.Agents[0].Files != 6 {
+	if len(report.Agents) != 1 || report.Agents[0].Agent != vendors.AgentAgy || report.Agents[0].Files != 6 {
 		t.Fatalf("inventory agents = %+v", report.Agents)
 	}
 	// Two logical session families: root-1 (with child-1) and battle-a (with battle-b).
@@ -184,7 +190,7 @@ func TestAgyInventoryStatsIndexWalAndListedTranscripts(t *testing.T) {
 	}
 
 	keep := KeepCached(context.Background(), snapshot)
-	if !keep("agy", "root-1") || !keep("agy", "child-1") || !keep("agy", "battle-a") || !keep("agy", rootTranscript) || keep("agy", "unlisted-orphan") {
+	if !keep(vendors.AgentAgy, "root-1") || !keep(vendors.AgentAgy, "child-1") || !keep(vendors.AgentAgy, "battle-a") || !keep(vendors.AgentAgy, rootTranscript) || keep(vendors.AgentAgy, "unlisted-orphan") {
 		t.Fatal("KeepCached predicate mismatch for agy")
 	}
 
@@ -298,7 +304,7 @@ func TestAgyDiscoverStreamsFakeVendorFamilies(t *testing.T) {
 	writeAgyTranscript(t, agyRoot, "fam-newer-sub", "{\"step_index\":0}\n", now.Add(-5*time.Minute))
 	writeAgyTranscript(t, agyRoot, "fam-older", "{\"step_index\":0}\n", now.Add(-2*time.Hour))
 
-	restore := collector.SetVendorSourceForTest("agy", collector.VendorSourceHooks{
+	restore := collector.SetVendorSourceForTest(vendors.AgentAgy, collector.VendorSourceHooks{
 		LoadFamily: func(_ context.Context, id string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
 			prompt := "Task for " + id
 			switch id {
@@ -306,7 +312,7 @@ func TestAgyDiscoverStreamsFakeVendorFamilies(t *testing.T) {
 				tMs := now.Add(-5 * time.Minute).UnixMilli()
 				root := &vendors.ParsedSession{
 					Session: &session.Session{
-						ID: "fam-newer", Agent: "agy", WorkingDirectory: workDir,
+						ID: "fam-newer", Agent: vendors.AgentAgy, WorkingDirectory: workDir,
 						StartedAt: tMs - 60_000, LastActivityTime: tMs,
 						SessionDetails: session.SessionDetails{FirstPrompt: &prompt, Turns: 1},
 					},
@@ -316,7 +322,7 @@ func TestAgyDiscoverStreamsFakeVendorFamilies(t *testing.T) {
 				child := &vendors.ParsedSession{
 					ParentID: "fam-newer", SpawnKey: "s1", InTurn: false,
 					Session: &session.Session{
-						ID: "fam-newer-sub", Agent: "agy", WorkingDirectory: workDir,
+						ID: "fam-newer-sub", Agent: vendors.AgentAgy, WorkingDirectory: workDir,
 						StartedAt: tMs - 30_000, LastActivityTime: tMs,
 						SessionDetails: session.SessionDetails{FirstPrompt: &childPrompt, Turns: 1},
 					},
@@ -326,7 +332,7 @@ func TestAgyDiscoverStreamsFakeVendorFamilies(t *testing.T) {
 				tMs := now.Add(-2 * time.Hour).UnixMilli()
 				root := &vendors.ParsedSession{
 					Session: &session.Session{
-						ID: "fam-older", Agent: "agy", WorkingDirectory: workDir,
+						ID: "fam-older", Agent: vendors.AgentAgy, WorkingDirectory: workDir,
 						StartedAt: tMs - 60_000, LastActivityTime: tMs,
 						SessionDetails: session.SessionDetails{FirstPrompt: &prompt, Turns: 1},
 					},
@@ -356,7 +362,7 @@ func TestAgyDiscoverStreamsFakeVendorFamilies(t *testing.T) {
 	if len(batches[0].Sessions) != 1 || batches[0].Sessions[0].ID != "fam-newer" || len(batches[0].Sessions[0].Subagents) != 1 {
 		t.Fatalf("first batch = %+v", batches[0].Sessions)
 	}
-	if batches[0].ContentBytes["agy\x00fam-newer"] <= 0 {
+	if batches[0].ContentBytes[vendors.AgentAgy+"\x00fam-newer"] <= 0 {
 		t.Fatalf("missing ContentBytes for agy: %+v", batches[0].ContentBytes)
 	}
 	if len(batches[1].Sessions) != 1 || batches[1].Sessions[0].ID != "fam-older" || !batches[1].Cursor.Complete {

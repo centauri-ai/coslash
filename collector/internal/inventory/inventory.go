@@ -37,13 +37,10 @@ package inventory
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -52,18 +49,15 @@ import (
 
 	"github.com/centauri-ai/coslash/collector/internal/hubclient"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/claude"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/codex"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/cursor"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/grok"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/opencode"
-	_ "modernc.org/sqlite"
 )
 
-const (
-	agentAgy       = "agy"
-	largeFileBytes = 10 << 20
-)
+const largeFileBytes = 10 << 20
 
 // File is one counted source file. Paths never leave this process.
 type File struct {
@@ -103,10 +97,7 @@ type Options struct {
 
 // AgyRoot returns the configured Antigravity CLI store root.
 func AgyRoot(home string) string {
-	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
-		return filepath.Clean(override)
-	}
-	return filepath.Join(home, ".gemini", "antigravity-cli")
+	return agy.RootForHome(home)
 }
 
 // OpenCodeDatabasePath returns the configured OpenCode database path without
@@ -251,7 +242,7 @@ func Scan(ctx context.Context, opts Options) (*Snapshot, error) {
 		return nil, err
 	}
 	if agyMissing {
-		snapshot.Missing = append(snapshot.Missing, agentAgy)
+		snapshot.Missing = append(snapshot.Missing, vendors.AgentAgy)
 	}
 	snapshot.Skipped += agySkipped
 	snapshot.Files = append(snapshot.Files, agyFiles...)
@@ -408,61 +399,6 @@ func statDatabase(path string) ([]File, bool) {
 	return files, false
 }
 
-type agyIndexEntry struct {
-	id       string
-	parentID string
-	battleID string
-}
-
-func agyReadOnlyDSN(path string) string {
-	urlPath := path
-	if runtime.GOOS == "windows" {
-		urlPath = filepath.ToSlash(path)
-		if filepath.VolumeName(path) != "" && !strings.HasPrefix(urlPath, "/") {
-			urlPath = "/" + urlPath
-		}
-	}
-	return (&url.URL{
-		Scheme: "file",
-		Path:   urlPath,
-		RawQuery: url.Values{
-			"mode":          {"ro"},
-			"_query_only":   {"1"},
-			"_busy_timeout": {"1000"},
-		}.Encode(),
-	}).String()
-}
-
-func isValidAgySegment(id string) bool {
-	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\\x00") && filepath.Base(id) == id
-}
-
-func lstatDirNoSymlink(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir()
-}
-
-func agyConversationIDFromTranscriptPath(path string) string {
-	logsDir := filepath.Dir(path)
-	if filepath.Base(logsDir) != "logs" {
-		return ""
-	}
-	sysDir := filepath.Dir(logsDir)
-	if filepath.Base(sysDir) != ".system_generated" {
-		return ""
-	}
-	convDir := filepath.Dir(sysDir)
-	brainDir := filepath.Dir(convDir)
-	if filepath.Base(brainDir) != "brain" {
-		return ""
-	}
-	id := filepath.Base(convDir)
-	if !isValidAgySegment(id) {
-		return ""
-	}
-	return id
-}
-
 func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, bool, int, error) {
 	rootInfo, statErr := os.Lstat(agyRoot)
 	if statErr == nil && rootInfo.Mode()&os.ModeSymlink != 0 {
@@ -481,7 +417,7 @@ func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, boo
 		return nil, false, 0, err
 	}
 
-	dbPath := filepath.Join(agyRoot, "conversation_summaries.db")
+	dbPath := agy.IndexDBPath(agyRoot)
 	dbInfo, dbErr := os.Lstat(dbPath)
 	if dbErr != nil {
 		if errors.Is(dbErr, fs.ErrNotExist) {
@@ -498,7 +434,7 @@ func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, boo
 	// Stat the index DB and its WAL before sql.Open: opening a checkpointed WAL
 	// database read-only creates a fresh 0-byte -wal sidecar stamped with now.
 	files = append(files, File{
-		Agent:     agentAgy,
+		Agent:     vendors.AgentAgy,
 		Path:      dbPath,
 		Size:      dbInfo.Size(),
 		ModTimeMs: dbInfo.ModTime().UnixMilli(),
@@ -512,7 +448,7 @@ func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, boo
 			skipped++
 		} else if walInfo.Size() > 0 {
 			files = append(files, File{
-				Agent:     agentAgy,
+				Agent:     vendors.AgentAgy,
 				Path:      walPath,
 				Size:      walInfo.Size(),
 				ModTimeMs: walInfo.ModTime().UnixMilli(),
@@ -522,194 +458,37 @@ func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, boo
 		}
 	}
 
-	entries, ok, queryErr := readAgyIndexEntries(ctx, dbPath)
-	if queryErr != nil {
+	families, famSkipped, err := agy.ScanFamilies(ctx, agyRoot)
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, false, skipped, ctx.Err()
 		}
 		return files, false, skipped + 1, nil
 	}
-	if !ok || len(entries) == 0 {
-		if !ok {
-			skipped++
-		}
-		return files, false, skipped, nil
-	}
-
-	valid := make([]agyIndexEntry, 0, len(entries))
-	parentOf := make(map[string]string, len(entries))
-	battleOf := make(map[string]string, len(entries))
-	seenID := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		if !isValidAgySegment(entry.id) {
-			skipped++
-			continue
-		}
-		if seenID[entry.id] {
-			continue
-		}
-		seenID[entry.id] = true
-		if isValidAgySegment(entry.parentID) {
-			parentOf[entry.id] = entry.parentID
-		}
-		battleOf[entry.id] = strings.TrimSpace(entry.battleID)
-		valid = append(valid, entry)
-	}
-	if len(valid) == 0 {
-		return files, false, skipped, nil
-	}
-
-	rootOf := func(id string) string {
-		curr := id
-		visited := map[string]bool{curr: true}
-		for {
-			parent := parentOf[curr]
-			if parent == "" || visited[parent] {
-				return curr
+	skipped += famSkipped
+	for _, fam := range families {
+		for i, memberID := range fam.MemberIDs {
+			if err := ctx.Err(); err != nil {
+				return nil, false, skipped, err
 			}
-			visited[parent] = true
-			curr = parent
-		}
-	}
-
-	battleRoot := map[string]string{}
-	for _, entry := range valid {
-		root := rootOf(entry.id)
-		battle := battleOf[root]
-		if battle == "" {
-			battle = battleOf[entry.id]
-		}
-		if battle == "" {
-			continue
-		}
-		if prev, exists := battleRoot[battle]; !exists || root < prev {
-			battleRoot[battle] = root
-		}
-	}
-
-	familyOf := func(entry agyIndexEntry) string {
-		root := rootOf(entry.id)
-		battle := battleOf[root]
-		if battle == "" {
-			battle = battleOf[entry.id]
-		}
-		if battle != "" {
-			if canonical, exists := battleRoot[battle]; exists {
-				return canonical
+			tPath := fam.TranscriptPaths[i]
+			info := fam.TranscriptInfo(memberID)
+			if info == nil {
+				skipped++
+				continue
 			}
+			files = append(files, File{
+				Agent:     vendors.AgentAgy,
+				Path:      tPath,
+				Size:      info.Size(),
+				ModTimeMs: info.ModTime().UnixMilli(),
+				Session:   i == 0,
+				FamilyID:  fam.ID,
+			})
+			tracker.files.Add(1)
 		}
-		return root
-	}
-
-	brainDir := filepath.Join(agyRoot, "brain")
-	brainInfo, brainErr := os.Lstat(brainDir)
-	if brainErr != nil || brainInfo.Mode()&os.ModeSymlink != 0 || !brainInfo.IsDir() {
-		return files, false, skipped + len(valid), nil
-	}
-
-	// Visit family roots before non-roots so the family's canonical root carries Session=true.
-	sort.SliceStable(valid, func(i, j int) bool {
-		fi, fj := familyOf(valid[i]), familyOf(valid[j])
-		ri, rj := valid[i].id == fi, valid[j].id == fj
-		if ri != rj {
-			return ri
-		}
-		return false
-	})
-
-	familyHasSession := make(map[string]bool, len(valid))
-	for _, entry := range valid {
-		if err := ctx.Err(); err != nil {
-			return nil, false, skipped, err
-		}
-		convDir := filepath.Join(brainDir, entry.id)
-		sysDir := filepath.Join(convDir, ".system_generated")
-		logsDir := filepath.Join(sysDir, "logs")
-		if !lstatDirNoSymlink(convDir) || !lstatDirNoSymlink(sysDir) || !lstatDirNoSymlink(logsDir) {
-			skipped++
-			continue
-		}
-		transcriptPath := filepath.Join(logsDir, "transcript_full.jsonl")
-		info, err := os.Lstat(transcriptPath)
-		if err != nil || !info.Mode().IsRegular() {
-			skipped++
-			continue
-		}
-		famID := familyOf(entry)
-		isSession := !familyHasSession[famID]
-		familyHasSession[famID] = true
-		files = append(files, File{
-			Agent:     agentAgy,
-			Path:      transcriptPath,
-			Size:      info.Size(),
-			ModTimeMs: info.ModTime().UnixMilli(),
-			Session:   isSession,
-			FamilyID:  famID,
-		})
-		tracker.files.Add(1)
 	}
 	return files, false, skipped, nil
-}
-
-func readAgyIndexEntries(ctx context.Context, dbPath string) ([]agyIndexEntry, bool, error) {
-	db, err := sql.Open("sqlite", agyReadOnlyDSN(dbPath))
-	if err != nil {
-		return nil, false, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-
-	colRows, err := db.QueryContext(ctx, "PRAGMA table_info(conversation_summaries)")
-	if err != nil {
-		return nil, false, err
-	}
-	cols := map[string]bool{}
-	for colRows.Next() {
-		var cid, notNull, pk int
-		var name, colType string
-		var dflt sql.NullString
-		if err := colRows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			_ = colRows.Close()
-			return nil, false, err
-		}
-		cols[name] = true
-	}
-	if err := colRows.Close(); err != nil {
-		return nil, false, err
-	}
-	if err := colRows.Err(); err != nil {
-		return nil, false, err
-	}
-	if !cols["conversation_id"] {
-		return nil, false, nil
-	}
-
-	parentExpr := "''"
-	if cols["parent_conversation_id"] {
-		parentExpr = "COALESCE(parent_conversation_id, '')"
-	}
-	battleExpr := "''"
-	if cols["battle_id"] {
-		battleExpr = "COALESCE(battle_id, '')"
-	}
-	rows, err := db.QueryContext(ctx, "SELECT conversation_id, "+parentExpr+", "+battleExpr+" FROM conversation_summaries")
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-
-	var entries []agyIndexEntry
-	for rows.Next() {
-		var item agyIndexEntry
-		if err := rows.Scan(&item.id, &item.parentID, &item.battleID); err != nil {
-			return nil, false, err
-		}
-		entries = append(entries, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	return entries, true, nil
 }
 
 // Family is a group of files discovery parses together, keyed by agent and
@@ -779,7 +558,7 @@ func (s *Snapshot) Inventory() hubclient.DeviceInventory {
 		agent.Files++
 		agent.Bytes += file.Size
 	}
-	for _, name := range []string{vendors.AgentCodex, vendors.AgentClaude, vendors.AgentCursor, vendors.AgentOpenCode, vendors.AgentGrok, agentAgy, vendors.AgentPi} {
+	for _, name := range []string{vendors.AgentCodex, vendors.AgentClaude, vendors.AgentCursor, vendors.AgentOpenCode, vendors.AgentGrok, vendors.AgentAgy, vendors.AgentPi} {
 		if agent := agents[name]; agent != nil {
 			inventory.Agents = append(inventory.Agents, *agent)
 		}
@@ -824,12 +603,12 @@ func KeepCached(ctx context.Context, snapshot *Snapshot) func(agent, identity st
 		switch file.Agent {
 		case vendors.AgentCursor:
 			keep[key{file.Agent, cursor.IDFromPath(file.Path)}] = true
-		case agentAgy:
+		case vendors.AgentAgy:
 			keep[key{file.Agent, file.Path}] = true
 			if file.FamilyID != "" && file.FamilyID != "database" {
 				keep[key{file.Agent, file.FamilyID}] = true
 			}
-			if id := agyConversationIDFromTranscriptPath(file.Path); id != "" {
+			if id := agy.ConversationIDFromTranscriptPath(file.Path); id != "" {
 				keep[key{file.Agent, id}] = true
 			}
 		case vendors.AgentOpenCode:
