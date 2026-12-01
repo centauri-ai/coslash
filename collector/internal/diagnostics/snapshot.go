@@ -9,13 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/collector"
 	"github.com/centauri-ai/coslash/collector/internal/launch"
 	"github.com/centauri-ai/coslash/collector/internal/settings"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/opencode"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/pi"
 )
@@ -313,7 +313,9 @@ func collectSource(
 ) Source {
 	root := health.Root
 	if health.Agent == vendors.AgentAgy && root == "" {
-		root = agyRoot(userHome)
+		if r, err := agy.Root(); err == nil {
+			root = r
+		}
 	}
 	source := Source{
 		Agent:        health.Agent,
@@ -418,16 +420,6 @@ func sourceLabel(agent string) string {
 		return "Grok"
 	}
 	return agent
-}
-
-func agyRoot(home string) string {
-	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
-		return filepath.Clean(override)
-	}
-	if home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".gemini", "antigravity-cli")
 }
 
 func probeStorage(home string) Storage {

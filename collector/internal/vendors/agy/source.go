@@ -18,26 +18,7 @@ type readSourceHolder struct {
 	rs vendors.ReadSource
 }
 
-var (
-	activeReadSource        atomic.Pointer[readSourceHolder]
-	lastSkippedNoTranscript atomic.Int64
-	lastUnknownStepTypes    atomic.Int64
-)
-
-// Diagnostics reports the most recent agy collection's skip and unknown-step counts.
-type Diagnostics struct {
-	SkippedNoTranscript int64
-	UnknownStepTypes    int64
-}
-
-// LastDiagnostics returns the agy_skipped_no_transcript and agy_unknown_step_types
-// counters recorded by the most recent collection pass.
-func LastDiagnostics() Diagnostics {
-	return Diagnostics{
-		SkippedNoTranscript: lastSkippedNoTranscript.Load(),
-		UnknownStepTypes:    lastUnknownStepTypes.Load(),
-	}
-}
+var activeReadSource atomic.Pointer[readSourceHolder]
 
 func currentReadSource() vendors.ReadSource {
 	if h := activeReadSource.Load(); h != nil && h.rs != nil {
@@ -65,25 +46,25 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 	if err != nil {
 		return []*vendors.ParsedSession{}, metadata, nil
 	}
-	families, skipped, err := resolveFamilies(ctx, root)
+	families, _, err := resolveFamilies(ctx, root)
 	if err != nil {
 		return nil, metadata, err
 	}
-	lastSkippedNoTranscript.Store(int64(skipped))
 
 	now := time.Now()
-	var unknownSteps int64
 	parsed := make([]*vendors.ParsedSession, 0)
 
 	for _, fam := range families {
 		if err := ctx.Err(); err != nil {
 			return nil, metadata, err
 		}
-		members, famUnknown, famLive, famLatestMs, err := loadFamilyMembers(ctx, root, fam, metadata, now)
+		if since > 0 && !fam.LatestModified.IsZero() && fam.LatestModified.UnixMilli() < since && !isFamilyLive(root, fam, now) {
+			continue
+		}
+		members, famLive, famLatestMs, err := loadFamilyMembers(ctx, root, fam, metadata, now)
 		if err != nil {
 			return nil, metadata, err
 		}
-		unknownSteps += int64(famUnknown)
 		if len(members) == 0 {
 			continue
 		}
@@ -95,8 +76,17 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 		}
 	}
 
-	lastUnknownStepTypes.Store(unknownSteps)
 	return parsed, metadata, nil
+}
+
+func isFamilyLive(root string, fam Family, now time.Time) bool {
+	for _, row := range fam.rows {
+		info := fam.infos[row.ID]
+		if isConversationLive(root, row, info, time.Time{}, now) {
+			return true
+		}
+	}
+	return false
 }
 
 // GetSessionFamily loads the complete family containing id (root or member).
@@ -113,11 +103,13 @@ func GetSessionFamily(ctx context.Context, id string) ([]*vendors.ParsedSession,
 	if err != nil {
 		return nil, metadata, nil
 	}
-	families, skipped, err := resolveFamilies(ctx, root)
+	if _, _, err := verifyTranscriptPath(root, id, currentReadSource()); err != nil {
+		return nil, metadata, nil
+	}
+	families, _, err := resolveFamilies(ctx, root)
 	if err != nil {
 		return nil, metadata, err
 	}
-	lastSkippedNoTranscript.Store(int64(skipped))
 
 	var target *Family
 	for i := range families {
@@ -135,11 +127,10 @@ func GetSessionFamily(ctx context.Context, id string) ([]*vendors.ParsedSession,
 		return nil, metadata, nil
 	}
 
-	members, famUnknown, _, _, err := loadFamilyMembers(ctx, root, *target, metadata, time.Now())
+	members, _, _, err := loadFamilyMembers(ctx, root, *target, metadata, time.Now())
 	if err != nil {
 		return nil, metadata, err
 	}
-	lastUnknownStepTypes.Store(int64(famUnknown))
 	if len(members) == 0 {
 		return nil, metadata, nil
 	}
@@ -179,21 +170,19 @@ func loadFamilyMembers(
 	fam Family,
 	metadata *vendors.SessionMetadata,
 	now time.Time,
-) ([]*parsedMember, int, bool, int64, error) {
+) ([]*parsedMember, bool, int64, error) {
 	members := make([]*parsedMember, 0, len(fam.rows))
-	unknownSteps := 0
 	anyLive := false
 	latestMs := fam.LatestModified.UnixMilli()
 
 	for _, row := range fam.rows {
 		if err := ctx.Err(); err != nil {
-			return nil, unknownSteps, anyLive, latestMs, err
+			return nil, anyLive, latestMs, err
 		}
 		info := fam.infos[row.ID]
 		if info == nil {
-			tPath := transcriptPath(root, row.ID)
-			statInfo, err := currentReadSource().Stat(tPath)
-			if err != nil || !statInfo.Mode().IsRegular() {
+			_, statInfo, err := verifyTranscriptPath(root, row.ID, currentReadSource())
+			if err != nil {
 				continue
 			}
 			info = statInfo
@@ -205,7 +194,6 @@ func loadFamilyMembers(
 		if live {
 			anyLive = true
 		}
-		unknownSteps += pm.extra.UnknownTypes
 		if pm.parsed.Session.LastActivityTime > latestMs {
 			latestMs = pm.parsed.Session.LastActivityTime
 		}
@@ -213,10 +201,10 @@ func loadFamilyMembers(
 	}
 
 	if len(members) == 0 {
-		return nil, unknownSteps, anyLive, latestMs, nil
+		return nil, anyLive, latestMs, nil
 	}
 	attachFamilyMembers(members)
-	return members, unknownSteps, anyLive, latestMs, nil
+	return members, anyLive, latestMs, nil
 }
 
 func parseConversation(
@@ -231,20 +219,27 @@ func parseConversation(
 
 	if cached, extra, ok := lookupCachedConversation(key); ok {
 		live := isConversationLive(root, row, info, extra.LastAt, now)
-		applyConversationOverlay(cached, &extra, row, info, tPath, live, metadata)
-		return &parsedMember{row: row, parsed: cached, extra: extra}, live, true
+		applyConversationOverlay(cached, &extra, row, info, tPath, live, now, metadata)
+		return &parsedMember{row: row, info: info, parsed: cached, extra: extra}, live, true
 	}
 
 	f, err := currentReadSource().Open(tPath)
 	if err != nil {
 		return nil, false, false
 	}
-	tr, parseErr := parseTranscript(f, false)
+	initialLive := isConversationLive(root, row, info, time.Time{}, now)
+	tr, parseErr := parseTranscript(f, initialLive)
 	_ = f.Close()
 	if parseErr != nil || tr == nil {
 		return nil, false, false
 	}
 	live := isConversationLive(root, row, info, tr.LastAt, now)
+	if live != initialLive && tr.EOFUnpaired > 0 {
+		for i := len(tr.Tools) - tr.EOFUnpaired; i < len(tr.Tools); i++ {
+			tr.Tools[i].InFlight = live
+			tr.Tools[i].Cancelled = !live
+		}
+	}
 
 	entrypoint := vendors.AgentAgy
 	s := &session.Session{
@@ -273,13 +268,15 @@ func parseConversation(
 		s.DurationMs = &dur
 	}
 
-	inTurn := isTranscriptInTurn(tr)
+	baseInTurn := isTranscriptBaseInTurn(tr)
 	extra := cachedTranscriptExtra{
 		SubagentCalls: tr.SubagentCalls,
 		UnknownTypes:  tr.UnknownTypes,
-		InTurn:        inTurn,
+		InTurn:        baseInTurn,
+		EOFUnpaired:   tr.EOFUnpaired,
 		Title:         cmp.Or(tr.Title, trTitle(tr.FirstRequest)),
 		LastReply:     tr.LastReply,
+		StartedAt:     tr.StartedAt,
 		LastAt:        tr.LastAt,
 	}
 
@@ -289,14 +286,14 @@ func parseConversation(
 		LogModifiedAtMs: info.ModTime().UTC().UnixMilli(),
 		ParentID:        strings.TrimSpace(row.ParentID),
 		Name:            extra.Title,
-		InTurn:          inTurn,
+		InTurn:          baseInTurn,
 		Result:          cmp.Or(derefString(s.Summary), tr.LastReply),
 		Commands:        tr.labelledCommands(),
 	}
 
 	storeCachedConversation(key, parsed, extra)
-	applyConversationOverlay(parsed, &extra, row, info, tPath, live, metadata)
-	return &parsedMember{row: row, parsed: parsed, extra: extra}, live, true
+	applyConversationOverlay(parsed, &extra, row, info, tPath, live, now, metadata)
+	return &parsedMember{row: row, info: info, parsed: parsed, extra: extra}, live, true
 }
 
 func isConversationLive(root string, row indexRow, info fs.FileInfo, lastAt, now time.Time) bool {
@@ -317,6 +314,7 @@ func applyConversationOverlay(
 	info fs.FileInfo,
 	tPath string,
 	live bool,
+	now time.Time,
 	metadata *vendors.SessionMetadata,
 ) {
 	if parsed == nil || parsed.Session == nil {
@@ -333,28 +331,34 @@ func applyConversationOverlay(
 	parsed.LogModifiedAtMs = info.ModTime().UTC().UnixMilli()
 	parsed.ParentID = strings.TrimSpace(row.ParentID)
 	parsed.Stopped = false
-	parsed.InTurn = live || (extra != nil && extra.InTurn)
 
-	status := "idle"
+	trInTurn := extra != nil && (extra.InTurn || (live && extra.EOFUnpaired > 0))
+	parsed.InTurn = !row.Killed && !(row.Placeholder && !live) && (row.NotFullyIdle || trInTurn)
+
 	if live {
-		status = "busy"
 		if metadata != nil {
-			metadata.Session(row.ID).Live = "busy"
+			metadata.Session(row.ID).Live = "interactive"
 		}
+		status := session.LiveStatus(parsed.InTurn, s.LastActivityTime, now.UnixMilli())
+		s.Status = &status
+		parsed.StatusHint = nil
+	} else {
+		status := "idle"
+		s.Status = &status
+		parsed.StatusHint = &status
 	}
-	parsed.StatusHint = &status
 
 	if extra != nil && extra.Title != "" && parsed.ParentID == "" {
 		setMemberName(parsed, extra.Title)
 	}
 }
 
-func isTranscriptInTurn(tr *transcript) bool {
+func isTranscriptBaseInTurn(tr *transcript) bool {
 	if tr == nil {
 		return false
 	}
 	for _, ev := range tr.Tools {
-		if ev.InFlight {
+		if ev.Background {
 			return true
 		}
 	}

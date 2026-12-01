@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -334,5 +335,30 @@ func TestAsmMultipleSubagentsSameTypeAndFallback(t *testing.T) {
 	}
 	if parsed[2].Session.Name == nil || *parsed[2].Session.Name != "research subagent" {
 		t.Fatalf("fallback child Name = %v, want 'research subagent'", parsed[2].Session.Name)
+	}
+}
+
+func TestAsmBattleSiblingEmitsNoSpawnRowWarning(t *testing.T) {
+	home := asmCopyScenario(t, "synthetic-battle")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
+	ctx := context.Background()
+
+	var logBuf bytes.Buffer
+	prevOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(prevOut)
+
+	parsed, metadata, err := agy.Collect(ctx, 0)
+	if err != nil || len(parsed) != 2 {
+		t.Fatalf("Collect: %+v, err=%v", parsed, err)
+	}
+	records, err := fullsessionrecord.FromParsedFamily(ctx, "agy-test", vendors.AgentAgy, vendors.LocalReadSource, parsed, metadata)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("FromParsedFamily: %+v, err=%v", records, err)
+	}
+	if strings.Contains(logBuf.String(), "has no spawn row") {
+		t.Fatalf("unexpected spawn row warning for battle sibling: %q", logBuf.String())
 	}
 }
