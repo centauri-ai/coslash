@@ -37,7 +37,7 @@ Or for Cursor CLI, OpenCode, and Pi:
 npx skills@latest add centauri-ai/coslash -g -a cursor -a opencode -a pi --skill '*' -y
 ```
 
-The `sessions`, `send`, and `review` skills need the coSlash app to be running. The `hub` skill uses the `coslash hub` commands below.
+The `sessions` and `handoff` skills need the coSlash app to be running; `handoff` covers printing a handoff, `send`, and `review`. The `hub` skill uses the `coslash hub` commands below.
 
 The `stable` branch moves with each stable release. When you update coSlash, update the skills too:
 
