@@ -652,7 +652,7 @@ func TestPluginSkillCommandsParse(t *testing.T) {
 				code := runCLI(&stdout, &stderr, variant)
 				errText := stderr.String()
 				want := "coSlash app is not running"
-				if len(variant) >= 4 && variant[0] == "review" && variant[2] == "--with" && variant[3] == vendors.AgentGrok && !vendors.GrokSynthesisSupported() {
+				if with := slices.Index(variant, "--with"); variant[0] == "review" && with > 0 && with+1 < len(variant) && variant[with+1] == vendors.AgentGrok && !vendors.GrokSynthesisSupported() {
 					want = "Grok review is supported only on macOS and Windows"
 				}
 				if code != 1 || !strings.Contains(errText, want) {

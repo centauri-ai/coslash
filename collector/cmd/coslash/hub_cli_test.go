@@ -109,7 +109,7 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 						http.Error(w, "bad handoff request", http.StatusBadRequest)
 						return
 					}
-					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"handoff": "# Handoff\x1b[31m\u202e\n\n- step\n", "untrusted": true}})
+					writeTestRPC(w, request.ID, map[string]any{"structuredContent": map[string]any{"handoff": "# Handoff\x1b[31m\u202e\n\n- step \U0001F469\u200d\U0001F4BB\n", "untrusted": true}})
 				case "coslash_delete_sessions":
 					if toolRetries.Add(1) == 1 {
 						result := map[string]any{"isError": true, "structuredContent": map[string]any{"error": map[string]any{
@@ -169,7 +169,7 @@ func TestHubCLIDeviceLoginCallConfirmationAndResult(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"Open " + server.URL + "/agents/activate?user_code=ABCD-EFGH",
-		`"title": "Delete sessions"`, `"inputSchema"`, `"destructiveHint": true`, "# Handoff[31m\n\n- step\n",
+		`"title": "Delete sessions"`, `"inputSchema"`, `"destructiveHint": true`, "# Handoff[31m\n\n- step \U0001F469\u200d\U0001F4BB\n",
 		`"items"`,
 		"Human approval required. Open " + server.URL + "/approve/pa_test", `"deleted": 1`, "did not issue a refresh token",
 	} {

@@ -141,6 +141,10 @@ func TestSearchCLIPath(t *testing.T) {
 			t.Fatalf("%s: %s", target, path)
 		}
 	}
+	path, _ = searchRequestPath([]string{"--status", "pi:a/b/c"})
+	if parsed, _ = url.Parse(path); parsed.Query().Get("source") != "local" || parsed.Query().Get("agent") != "pi" || parsed.Query().Get("session") != "a/b/c" {
+		t.Fatalf("Pi session ID with slashes: %s", path)
+	}
 	for _, args := range [][]string{{"queue machine:ssh"}, {"queue worktree:checkout"}, {"queue repo:coslash"}, {"repo:coslash"}, {"queue", "--limit", "0"}, {}, {"one", "two"}, {"--status", "local/id"}, {"--status", "other:id"}, {"--status", "--limit", "2"}, {"queue", "--json"}} {
 		if _, err := searchRequestPath(args); err == nil {
 			t.Fatalf("accepted %v", args)

@@ -613,6 +613,12 @@ func (c *hubAgentCLI) toolFailure(name string, payload any) error {
 	return fmt.Errorf("Hub tool %s failed (%s)", name, safeHubErrorCode(code))
 }
 
+// isTextJoiner reports the zero-width joiner and non-joiner, which shape emoji
+// and scripts and cannot reorder or hide terminal text.
+func isTextJoiner(character rune) bool {
+	return character == '\u200c' || character == '\u200d'
+}
+
 // printHandoff prints the handoff Markdown, like the local handoff command,
 // without the terminal control characters that untrusted session text can hold.
 func (c *hubAgentCLI) printHandoff(ctx context.Context, arguments json.RawMessage) error {
@@ -631,7 +637,7 @@ func (c *hubAgentCLI) printHandoff(ctx context.Context, arguments json.RawMessag
 		return c.toolFailure(name, payload)
 	}
 	handoff = strings.Map(func(character rune) rune {
-		if character != '\n' && character != '\t' && (unicode.IsControl(character) || unicode.Is(unicode.Cf, character)) {
+		if character != '\n' && character != '\t' && (unicode.IsControl(character) || unicode.Is(unicode.Cf, character) && !isTextJoiner(character)) {
 			return -1
 		}
 		return character
