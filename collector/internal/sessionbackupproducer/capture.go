@@ -45,7 +45,7 @@ func (manager *Manager) Prepare(ctx context.Context, selection Selection) (*Prep
 
 func (manager *Manager) prepare(ctx context.Context, selection Selection) (*Prepared, error) {
 	if selection.Agent != vendors.AgentCodex &&
-		!((selection.Agent == vendors.AgentClaude || selection.Agent == vendors.AgentOpenCode || selection.Agent == vendors.AgentCursor || selection.Agent == vendors.AgentGrok || selection.Agent == vendors.AgentPi || selection.Agent == agentAgy) &&
+		!((selection.Agent == vendors.AgentClaude || selection.Agent == vendors.AgentOpenCode || selection.Agent == vendors.AgentCursor || selection.Agent == vendors.AgentGrok || selection.Agent == vendors.AgentPi || selection.Agent == vendors.AgentAgy) &&
 			selection.SourceKind == sessionbackupv1.SourceLocal) {
 		return problem(selection, sessionbackupv1.ProblemUnsupported, "", false)
 	}
@@ -105,7 +105,7 @@ func (manager *Manager) prepare(ctx context.Context, selection Selection) (*Prep
 		prepared, err = manager.captureGrok(ctx, staging, selection, handle)
 	} else if selection.Agent == vendors.AgentCursor {
 		prepared, err = manager.captureCursor(ctx, staging, selection, handle)
-	} else if selection.Agent == agentAgy {
+	} else if selection.Agent == vendors.AgentAgy {
 		prepared, err = manager.captureAgy(ctx, staging, selection, handle)
 	} else {
 		prepared, err = manager.capture(ctx, staging, selection, handle)
