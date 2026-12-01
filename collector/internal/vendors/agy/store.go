@@ -33,6 +33,5 @@ func presenceLockPath(root, id string) string {
 
 func isSafeID(id string) bool {
 	return id != "" && id != "." && id != ".." &&
-		!strings.ContainsAny(id, `/\`+"\x00") &&
-		filepath.VolumeName(id) == ""
+		!strings.ContainsAny(id, `/\:`+"\x00")
 }
