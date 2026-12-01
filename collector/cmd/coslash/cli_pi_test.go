@@ -48,7 +48,7 @@ func TestLocalPiCLISelectorsAndSend(t *testing.T) {
 	}))
 	defer server.Close()
 	writeTestRuntime(t, server.URL, "secret")
-	for _, args := range [][]string{{"sessions", "--agent", "pi", "--limit", "1"}, {"sessions", "pi:" + id}, {"handoff", "pi:" + id}, {"send", "pi:" + id, "--to", "pi", "private task"}} {
+	for _, args := range [][]string{{"sessions", "--agent", "pi", "--limit", "1"}, {"handoff", "pi:" + id}, {"send", "pi:" + id, "--to", "pi", "private task"}} {
 		var stdout, stderr bytes.Buffer
 		if code := runCLI(&stdout, &stderr, args); code != 0 {
 			t.Fatalf("%q: code=%d stderr=%s", args, code, stderr.String())
@@ -57,16 +57,16 @@ func TestLocalPiCLISelectorsAndSend(t *testing.T) {
 			t.Fatalf("%q: missing success output", args)
 		}
 	}
-	if len(requests) != 4 {
+	if len(requests) != 3 {
 		t.Fatalf("requests=%v", requests)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runCLI(&stdout, &stderr, []string{"review", "pi:" + id, "--with", "pi"}); code != 0 || len(requests) != 5 || !strings.Contains(stdout.String(), "Success: started pi review") {
+	if code := runCLI(&stdout, &stderr, []string{"review", "pi:" + id, "--with", "pi"}); code != 0 || len(requests) != 4 || !strings.Contains(stdout.String(), "Success: started pi review") {
 		t.Fatalf("Pi review failed: %s", stderr.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI(&stdout, &stderr, []string{"review", "pi:" + id, "--with", "invalid"}); code == 0 || !strings.Contains(stderr.String(), "--with must be") || len(requests) != 5 {
+	if code := runCLI(&stdout, &stderr, []string{"review", "pi:" + id, "--with", "invalid"}); code == 0 || !strings.Contains(stderr.String(), "--with must be") || len(requests) != 4 {
 		t.Fatal("unknown reviewer reached the API")
 	}
 }

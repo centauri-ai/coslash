@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/centauri-ai/coslash/collector/internal/atomicfile"
 	"github.com/centauri-ai/coslash/collector/internal/hubclient"
@@ -236,13 +235,14 @@ func (client *localAPIClient) request(method, path string, body io.Reader) ([]by
 }
 
 func sessionsUsage() string {
-	return "usage: coslash sessions [query] [--agent " + sessionAgentPipeList() + "] [--limit N]"
+	return "usage: coslash sessions " + sessionFiltersUsage()
 }
 
 const (
 	handoffUsage      = "usage: coslash handoff [<id>]"
 	reviewStatusUsage = "usage: coslash review status [<id>]"
 	defaultListLimit  = 20
+	maxListLimit      = 2000
 )
 
 func sendUsage() string {
@@ -265,7 +265,7 @@ var cliCommandHelp = []struct {
 	{"service", "install login and URL handlers on macOS", "coslash service install"},
 	{"connect", "pair this Local with Hub", "coslash connect <code> --hub <origin> [--json]"},
 	{"sessions", "list local sessions as JSON", sessionsUsage()},
-	{"search", "search local session content and decisions", searchUsage},
+	{"search", "search local session content and decisions", searchUsage()},
 	{"handoff", "print a session handoff", handoffUsage},
 	{"send", "start an agent with a session handoff", sendUsage()},
 	{"review", "review a session with another agent", reviewHelp()},
@@ -344,7 +344,7 @@ func runCLI(stdout, stderr io.Writer, args []string) int {
 		case "connect":
 			return runConnectCLI(stdout, stderr, args[1:])
 		case "search":
-			fmt.Fprintln(stdout, searchUsage)
+			fmt.Fprintln(stdout, searchUsage())
 		case "sessions":
 			fmt.Fprintln(stdout, sessionsUsage())
 		case "handoff":
@@ -425,67 +425,102 @@ func runUIURL(stdout io.Writer, args []string) error {
 	return err
 }
 
-func runSessions(stdout io.Writer, args []string) error {
-	query := ""
-	agentFilter := ""
-	limit := defaultListLimit
-	usage := errors.New(sessionsUsage())
+func sessionFiltersUsage() string {
+	return "[--agent " + sessionAgentPipeList() + "] [--repo owner/name] [--since YYYY-MM-DD|epoch-ms] [--limit N]"
+}
+
+// sessionFilters are the filters that `sessions` and `search` share. repo
+// and agent match exactly; since compares the last activity in milliseconds.
+type sessionFilters struct {
+	agent, repo string
+	since       int64
+	limit       int
+}
+
+// parseSessionFilters reads the shared filter flags and returns the other
+// arguments in order.
+func parseSessionFilters(args []string, usage string) (sessionFilters, []string, error) {
+	filters := sessionFilters{limit: defaultListLimit}
+	var rest []string
 	for index := 0; index < len(args); index++ {
-		argument := args[index]
-		switch {
-		case argument == "--agent" && index+1 < len(args):
-			index++
-			agentFilter = args[index]
-			if !validSessionAgent(agentFilter) {
-				return usage
-			}
-		case argument == "--limit" && index+1 < len(args):
-			index++
-			var err error
-			limit, err = strconv.Atoi(args[index])
-			if err != nil || limit < 1 {
-				return usage
-			}
-		case strings.HasPrefix(argument, "-"):
-			return usage
-		case query == "":
-			query = argument
-		default:
-			return usage
+		flag := args[index]
+		if !slices.Contains([]string{"--agent", "--repo", "--since", "--limit"}, flag) {
+			rest = append(rest, flag)
+			continue
 		}
+		if index+1 == len(args) {
+			return filters, nil, errors.New(usage)
+		}
+		index++
+		value := args[index]
+		var err error
+		switch flag {
+		case "--agent":
+			if !validSessionAgent(value) {
+				err = errors.New(usage)
+			}
+			filters.agent = value
+		case "--repo":
+			if value == "" {
+				err = errors.New(usage)
+			}
+			filters.repo = value
+		case "--since":
+			filters.since, err = parseSinceFlag(value)
+		case "--limit":
+			filters.limit, err = strconv.Atoi(value)
+			if err != nil || filters.limit < 1 || filters.limit > maxListLimit {
+				err = errors.New(usage)
+			}
+		}
+		if err != nil {
+			return filters, nil, err
+		}
+	}
+	return filters, rest, nil
+}
+
+// parseSinceFlag accepts a UTC date or epoch milliseconds.
+func parseSinceFlag(value string) (int64, error) {
+	if epoch, err := strconv.ParseInt(value, 10, 64); err == nil && epoch >= 0 {
+		return epoch, nil
+	}
+	date, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return 0, errors.New("--since requires YYYY-MM-DD or epoch milliseconds")
+	}
+	return date.UnixMilli(), nil
+}
+
+func runSessions(stdout io.Writer, args []string) error {
+	filters, rest, err := parseSessionFilters(args, sessionsUsage())
+	if err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return errors.New(sessionsUsage())
 	}
 	client, err := newLocalAPIClient()
 	if err != nil {
 		return err
 	}
 	client.client.Timeout = sessionListTimeout
-	var sessions []session.Session
-	exact := false
-	agent, id, selector := parseLocalSessionSelector(query)
-	if query != "" && (selector || !strings.ContainsFunc(query, unicode.IsSpace)) {
-		if !selector {
-			agent, id = "", query
-		}
-		sessions, err = requestSessions(client, "/api/sessions?agent="+url.QueryEscape(agent)+"&id="+url.QueryEscape(id))
-		if err != nil {
-			return err
-		}
-		exact = len(sessions) > 0
-	}
-	if !exact {
-		if sessions, err = requestSessions(client, "/api/sessions"); err != nil {
-			return err
-		}
+	sessions, err := requestSessions(client, "/api/sessions")
+	if err != nil {
+		return err
 	}
 	items := make([]cliSession, 0, len(sessions))
 	for _, value := range sessions {
-		if (exact || sessionMatches(value, query)) && (agentFilter == "" || value.Agent == agentFilter) {
-			items = append(items, cliSession{
-				ID: value.Agent + ":" + value.ID, Title: value.Name, Agent: value.Agent, Status: value.Status,
-				Repository: value.Repository, Branch: value.Branch, lastActivity: value.LastActivityTime,
-				UpdatedAt: time.UnixMilli(value.LastActivityTime).UTC().Format(time.RFC3339),
-			})
+		if filters.agent != "" && value.Agent != filters.agent ||
+			filters.repo != "" && (value.Repository == nil || *value.Repository != filters.repo) ||
+			value.LastActivityTime < filters.since {
+			continue
 		}
+		items = append(items, cliSession{
+			ID: value.Agent + ":" + value.ID, Title: value.Name, Agent: value.Agent, Status: value.Status,
+			Repository: value.Repository, Branch: value.Branch, lastActivity: value.LastActivityTime,
+			UpdatedAt: time.UnixMilli(value.LastActivityTime).UTC().Format(time.RFC3339),
+		})
 	}
 	slices.SortFunc(items, func(left, right cliSession) int {
 		if left.lastActivity != right.lastActivity {
@@ -493,7 +528,7 @@ func runSessions(stdout io.Writer, args []string) error {
 		}
 		return strings.Compare(left.ID, right.ID)
 	})
-	return json.NewEncoder(stdout).Encode(map[string][]cliSession{"items": items[:min(limit, len(items))]})
+	return json.NewEncoder(stdout).Encode(map[string][]cliSession{"items": items[:min(filters.limit, len(items))]})
 }
 
 func requestSessions(client *localAPIClient, path string) ([]session.Session, error) {
@@ -586,20 +621,6 @@ func parseLocalSessionSelector(value string) (string, string, bool) {
 		return "", "", false
 	}
 	return agent, id, true
-}
-
-func sessionMatches(value session.Session, query string) bool {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
-		return true
-	}
-	fields := []*string{value.Name, value.Repository, value.Branch}
-	for _, field := range fields {
-		if field != nil && strings.Contains(strings.ToLower(*field), query) {
-			return true
-		}
-	}
-	return strings.Contains(strings.ToLower(value.Agent), query)
 }
 
 func runHandoff(stdout io.Writer, args []string) error {

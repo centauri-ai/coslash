@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	hubUsage                    = "usage: coslash hub login [--hub URL] [--scope SCOPE ...] | logout | auth status [--json] | sessions [query] [--agent A] [--limit N] [--space S] | handoff <id> [--space S] | search <query> [--limit N] [--space S] | tools | call <tool> '{…}'"
+	hubUsage                    = "usage: coslash hub login [--hub URL] [--scope SCOPE ...] | logout | auth status [--json] | sessions [--agent A] [--repo R] [--limit N] [--space S] | search <text> [--limit N] [--space S] | handoff <id> [--space S] | tools | call <tool> '{…}'"
 	hubDefaultURL               = "https://hub.coslash.io/mcp"
 	hubAgentKeychainService     = "ai.coslash.hub-agent"
 	hubAgentKeychainAccount     = "default"
@@ -116,12 +116,9 @@ func (c *hubAgentCLI) run(ctx context.Context, args []string) error {
 		}
 		return c.listTools(ctx)
 	case "sessions":
-		query, arguments, err := parseHubQueryArgs(args[1:], "agent", "limit", "space")
-		if err != nil {
-			return err
-		}
-		if query != "" {
-			arguments["q"] = query
+		words, arguments, err := parseHubQueryArgs(args[1:], "agent", "repo", "limit", "space")
+		if err != nil || words != "" {
+			return errors.New(hubUsage)
 		}
 		return c.callTool(ctx, "coslash_list_sessions", mustMarshalHubArguments(arguments))
 	case "handoff":
@@ -137,6 +134,9 @@ func (c *hubAgentCLI) run(ctx context.Context, args []string) error {
 			return errors.New(hubUsage)
 		}
 		arguments["query"] = query
+		if _, ok := arguments["limit"]; !ok {
+			arguments["limit"] = defaultListLimit
+		}
 		return c.callTool(ctx, "coslash_search_sessions", mustMarshalHubArguments(arguments))
 	case "call":
 		if len(args) != 3 || !validHubToolName(args[1]) {

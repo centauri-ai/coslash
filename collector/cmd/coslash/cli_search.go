@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,82 +16,63 @@ import (
 	searchpkg "github.com/centauri-ai/coslash/collector/internal/search"
 )
 
-const searchUsage = "usage: coslash search <query> [--limit N] --json | coslash search --status [sourceId/agent/sessionId] --json"
+func searchUsage() string {
+	return "usage: coslash search <text> " + sessionFiltersUsage() + " | coslash search --status [<id> | sourceId/agent/sessionId]"
+}
 
 func searchRequestPath(args []string) (string, error) {
-	status, jsonOutput := false, false
-	query := ""
-	limit := 10
-	limited := false
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--json":
-			jsonOutput = true
-		case args[i] == "--status":
-			status = true
-		case args[i] == "--limit" && i+1 < len(args):
-			i++
-			parsed, err := strconv.Atoi(args[i])
-			if err != nil || parsed < 1 || parsed > 2000 {
-				return "", errors.New(searchUsage)
-			}
-			limit = parsed
-			limited = true
-		case strings.HasPrefix(args[i], "-"):
-			return "", errors.New(searchUsage)
-		case query == "":
-			query = args[i]
-		default:
-			return "", errors.New(searchUsage)
-		}
+	if len(args) > 0 && args[0] == "--status" {
+		return searchStatusPath(args[1:])
 	}
-	if !jsonOutput {
-		return "", errors.New(searchUsage)
+	filters, rest, err := parseSessionFilters(args, searchUsage())
+	if err != nil {
+		return "", err
 	}
-	values := url.Values{}
-	if status {
-		if limited {
-			return "", errors.New(searchUsage)
-		}
-		if query != "" {
-			triple := strings.SplitN(query, "/", 3)
-			if len(triple) != 3 || triple[0] == "" || triple[1] == "" || triple[2] == "" {
-				return "", errors.New(searchUsage)
-			}
-			values.Set("source", triple[0])
-			values.Set("agent", triple[1])
-			values.Set("session", triple[2])
-		}
-		return "/api/search/status?" + values.Encode(), nil
+	if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
+		return "", errors.New(searchUsage())
 	}
-	parsed := searchpkg.ParseQuery(query)
+	text := rest[0]
+	parsed := searchpkg.ParseQuery(text)
+	for key := range parsed.Filters {
+		if key == "repo" || key == "agent" || key == "since" {
+			return "", fmt.Errorf("use --%s instead of %s: in the search text", key, key)
+		}
+		return "", fmt.Errorf("%s: is a browser-only filter", key)
+	}
 	if len(parsed.Terms) == 0 {
 		return "", errors.New("search requires content terms")
 	}
-	for key, filters := range parsed.Filters {
-		if key != "repo" && key != "agent" && key != "since" {
-			return "", fmt.Errorf("%s: is a browser-only filter", key)
-		}
-		if len(filters) != 1 {
-			return "", fmt.Errorf("only one %s: filter is supported", key)
-		}
-		value := filters[0]
-		if key == "since" {
-			if epoch, err := strconv.ParseInt(value, 10, 64); err == nil && epoch >= 0 {
-				value = strconv.FormatInt(epoch, 10)
-			} else {
-				date, err := time.Parse("2006-01-02", value)
-				if err != nil {
-					return "", errors.New("since: requires YYYY-MM-DD or epoch milliseconds")
-				}
-				value = strconv.FormatInt(date.UnixMilli(), 10)
-			}
-		}
-		values.Set(key, value)
+	values := url.Values{"q": {text}, "limit": {strconv.Itoa(filters.limit)}}
+	if filters.agent != "" {
+		values.Set("agent", filters.agent)
 	}
-	values.Set("q", query)
-	values.Set("limit", strconv.Itoa(limit))
+	if filters.repo != "" {
+		values.Set("repo", filters.repo)
+	}
+	if filters.since != 0 {
+		values.Set("since", strconv.FormatInt(filters.since, 10))
+	}
 	return "/api/search?" + values.Encode(), nil
+}
+
+func searchStatusPath(args []string) (string, error) {
+	values := url.Values{}
+	if len(args) > 1 {
+		return "", errors.New(searchUsage())
+	}
+	if len(args) == 1 {
+		triple := strings.SplitN(args[0], "/", 3)
+		if agent, id, ok := parseLocalSessionSelector(args[0]); ok && len(triple) != 3 {
+			triple = []string{localSourceID, agent, id}
+		}
+		if len(triple) != 3 || triple[0] == "" || triple[1] == "" || triple[2] == "" {
+			return "", errors.New(searchUsage())
+		}
+		values.Set("source", triple[0])
+		values.Set("agent", triple[1])
+		values.Set("session", triple[2])
+	}
+	return "/api/search/status?" + values.Encode(), nil
 }
 
 func runSearch(stdout io.Writer, args []string) error {
@@ -105,9 +88,48 @@ func runSearch(stdout io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
-	var result json.RawMessage
-	if err := json.Unmarshal(data, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if strings.HasPrefix(path, "/api/search/status?") {
+		var status any
+		if err := decoder.Decode(&status); err != nil {
+			return errors.New("invalid search response")
+		}
+		return json.NewEncoder(stdout).Encode(status)
+	}
+	var result struct {
+		Indexed   json.RawMessage  `json:"indexed"`
+		Truncated bool             `json:"truncated"`
+		Decisions []map[string]any `json:"decisions"`
+		Sessions  []map[string]any `json:"sessions"`
+	}
+	if err := decoder.Decode(&result); err != nil {
 		return errors.New("invalid search response")
 	}
+	for _, hit := range slices.Concat(result.Decisions, result.Sessions) {
+		if err := renameSearchHit(hit); err != nil {
+			return err
+		}
+	}
 	return json.NewEncoder(stdout).Encode(result)
+}
+
+// renameSearchHit gives a hit the field names of `coslash sessions`: the
+// local selector becomes id, name becomes title, and mtime becomes updated_at.
+// The API keeps its names because the browser reads them.
+func renameSearchHit(hit map[string]any) error {
+	mtime, _ := hit["mtime"].(json.Number)
+	milliseconds, err := mtime.Int64()
+	if err != nil {
+		return errors.New("invalid search response")
+	}
+	if selector, ok := hit["selector"]; ok {
+		hit["id"] = selector
+	}
+	hit["title"] = hit["name"]
+	hit["updated_at"] = time.UnixMilli(milliseconds).UTC().Format(time.RFC3339)
+	delete(hit, "selector")
+	delete(hit, "name")
+	delete(hit, "mtime")
+	return nil
 }

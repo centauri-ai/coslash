@@ -20,7 +20,7 @@ resume work with context.
 coSlash is free and open source under the [MIT license](LICENSE).
 
 Search session content across all time in the app, or run
-`coslash search "why did we choose the merge queue" --json` for ranked sessions
+`coslash search "why did we choose the merge queue"` for ranked sessions
 and decisions. Search runs locally without a model or API key.
 
 ![Current table and board views with sample sessions, followed by a repository search](docs/media/list-and-board.gif)
