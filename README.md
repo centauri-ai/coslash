@@ -65,6 +65,34 @@ If no sessions appear, take one turn in an agent inside a repository,
 or run `coslash doctor` for diagnostics.
 See [troubleshooting](docs/troubleshooting.md) for setup errors.
 
+## Use it from your agent or terminal
+
+Install the plugin so Claude Code or Codex can find past work and hand it off:
+
+```sh
+claude plugin marketplace add centauri-ai/coslash#stable && claude plugin install coslash@centauri-ai
+```
+
+```sh
+codex plugin marketplace add centauri-ai/coslash --ref stable && codex plugin add coslash@centauri-ai
+```
+
+For other agents, see [agent skills](docs/agents.md#agent-skills). The same commands
+work in any terminal while coSlash runs:
+
+```sh
+coslash search "why did we choose the merge queue"   # ranked sessions and decisions
+coslash sessions --agent codex --limit 5             # recent Codex sessions
+coslash handoff claude:<session-id>                  # print a session's handoff
+coslash send claude:<session-id> --to codex -- "Finish the open items"
+coslash review claude:<session-id> --with codex      # read-only review of the session
+```
+
+`send` gives the other agent the handoff and your task, and it works in the session's
+repository with its own tools. `review` runs a read-only reviewer on the session's
+commits and uncommitted changes. Inside Claude Code or Codex, leave out the session ID to
+use the current session, for example `coslash send --to codex -- "Finish the open items"`.
+
 ## Your data
 
 coSlash needs no account and uses no telemetry.
@@ -79,6 +107,7 @@ local storage, and removal controls.
 
 - [Installation, updates, and uninstall](docs/install.md)
 - [Agent skills and CLI commands](docs/agents.md)
+- [Hub CLI and agent connections to Hub](docs/hub-cli.md)
 - [AI synthesis and model options](docs/synthesis.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Contributing and source builds](CONTRIBUTING.md)
