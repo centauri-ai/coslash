@@ -82,7 +82,7 @@ func TestStorePathsAndSafeID(t *testing.T) {
 	if !isSafeID(id) {
 		t.Errorf("isSafeID(%q) = false, want true", id)
 	}
-	for _, bad := range []string{"", ".", "..", "../escape", "a/b", `a\b`, "bad\x00id"} {
+	for _, bad := range []string{"", ".", "..", "../escape", "a/b", `a\b`, "C:drive", "bad\x00id"} {
 		if isSafeID(bad) {
 			t.Errorf("isSafeID(%q) = true, want false", bad)
 		}
