@@ -155,7 +155,8 @@ func TestPromptCarriesNameAndBoundedReviewContext(t *testing.T) {
 		t.Fatalf("session title escaped untrusted block: %q", prompt)
 	}
 	for _, want := range []string{
-		"Review the current working-tree changes",
+		"Review the session's change set: its commits and any uncommitted changes",
+		"worktree data block",
 		"Do not modify files",
 		"feature/checkout",
 		"Implemented checkout locking",
@@ -169,6 +170,26 @@ func TestPromptCarriesNameAndBoundedReviewContext(t *testing.T) {
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("Prompt() missing %q", want)
+		}
+	}
+	if strings.Contains(prompt, "working-tree changes") {
+		t.Error("Prompt() still limits the review to the working tree")
+	}
+}
+
+func TestPromptDirectsReviewToCommittedChangeSet(t *testing.T) {
+	sha := strings.Repeat("ab", 20)
+	for name, test := range map[string]struct {
+		commits, shas []string
+		want          string
+	}{
+		"committed only": {[]string{"Fix checkout"}, []string{sha}, "Commit SHAs:\n- " + sha + "\nEND"},
+		"missing SHAs":   {[]string{"Fix checkout"}, nil, "Commit SHAs:\n- —\nEND"},
+	} {
+		prompt := Prompt(&session.Session{ID: "12345678-rest", SessionDetails: session.SessionDetails{Commits: test.commits, CommitSHAs: test.shas}})
+		if !strings.Contains(prompt, "Review the session's change set: its commits and any uncommitted changes") ||
+			!strings.Contains(prompt, "- Fix checkout\n") || !strings.Contains(prompt, test.want) {
+			t.Errorf("%s: Prompt() = %q", name, prompt)
 		}
 	}
 }

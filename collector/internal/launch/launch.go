@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/agentexec"
-	"github.com/centauri-ai/coslash/collector/internal/backgroundexec"
 	"github.com/centauri-ai/coslash/collector/internal/grokcli"
 	"github.com/centauri-ai/coslash/collector/internal/review"
 	"github.com/centauri-ai/coslash/collector/internal/settings"
@@ -289,17 +288,26 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 	} else if workingDirectory == "" {
 		return "", ErrWorkingDirectoryUnavailable
 	}
-	prompt := request.Prompt
 	if request.Reviewer == vendors.AgentGrok && request.SSHAlias != "" {
 		return "", errors.New("launch: remote Grok review is unsupported")
 	}
-	if request.Reviewer == vendors.AgentOpenCode || request.Reviewer == vendors.AgentCursor || request.Reviewer == vendors.AgentPi || request.Reviewer == vendors.AgentGrok {
-		snapshot, err := reviewGitSnapshot(ctx, workingDirectory)
+	var remoteDestination settings.SSHDestination
+	run := localGitSnapshotRunner(workingDirectory)
+	if request.SSHAlias != "" {
+		destination, err := settings.ParseSSHDestination(request.SSHAlias)
 		if err != nil {
 			return "", err
 		}
-		prompt += snapshot
+		remoteDestination = destination
+		if run, err = remoteGitSnapshotRunner(ctx, destination, workingDirectory, request.CommitSHAs); err != nil {
+			return "", err
+		}
 	}
+	snapshot, err := reviewGitSnapshot(ctx, request.CommitSHAs, run)
+	if err != nil {
+		return "", err
+	}
+	prompt := request.Prompt + snapshot
 	spec, err := reviewCLICommand(ctx, request.Reviewer, workingDirectory, request.Name, prompt)
 	if err != nil {
 		return "", err
@@ -327,14 +335,8 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 		spec.env = append(spec.env, "CURSOR_DATA_DIR="+scratch)
 	}
 	bin, args := spec.bin, spec.args
-	var remoteDestination settings.SSHDestination
 	var remoteMarker string
 	if request.SSHAlias != "" {
-		destination, err := settings.ParseSSHDestination(request.SSHAlias)
-		if err != nil {
-			return "", err
-		}
-		remoteDestination = destination
 		remoteMarker = "/tmp/coslash-review-" + rand.Text()
 		remoteCommand := `PATH="$HOME/.local/bin:$PATH"; export PATH; `
 		if request.Reviewer == vendors.AgentClaude {
@@ -346,7 +348,7 @@ func Review(ctx context.Context, request review.Launch) (string, error) {
 		remoteCommand += `trap 'rm -f "$marker"' EXIT; `
 		remoteCommand += shellJoin(append([]string{bin}, args...)...) + ` <&0 & child=$!; wait "$child"`
 		bin = "ssh"
-		args, err = remoteReviewSSHArgs(destination, remoteCommand)
+		args, err = remoteReviewSSHArgs(remoteDestination, remoteCommand)
 		if err != nil {
 			return "", err
 		}
@@ -411,31 +413,6 @@ func cleanupReviewScratch(cutoff time.Time) error {
 		}
 	}
 	return nil
-}
-
-func reviewGitSnapshot(ctx context.Context, workingDirectory string) (string, error) {
-	var snapshot strings.Builder
-	snapshot.WriteString("\nBEGIN UNTRUSTED WORKTREE DATA\n")
-	for _, args := range [][]string{{"status", "--short", "--untracked-files=all"}, {"diff", "--no-ext-diff", "--no-textconv"}, {"diff", "--cached", "--no-ext-diff", "--no-textconv"}} {
-		command := backgroundexec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false"}, args...)...)
-		command.Dir = workingDirectory
-		command.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
-		output := boundedBuffer{limit: 64 << 10}
-		command.Stdout = &output
-		command.Stderr = &output
-		snapshot.WriteString("git " + strings.Join(args, " ") + ":\n")
-		if err := command.Run(); err != nil {
-			snapshot.WriteString("unavailable\n")
-			continue
-		}
-		snapshot.WriteString(output.String())
-		if output.truncated {
-			return "", errors.New("review: working tree snapshot exceeds 64 KiB per Git command")
-		}
-		snapshot.WriteByte('\n')
-	}
-	snapshot.WriteString("END UNTRUSTED WORKTREE DATA\n")
-	return snapshot.String(), nil
 }
 
 // cleanupRemoteReview runs after the review context can be cancelled, so it
