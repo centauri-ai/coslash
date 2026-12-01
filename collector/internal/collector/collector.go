@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/centauri-ai/coslash/collector/internal/session"
 	"github.com/centauri-ai/coslash/collector/internal/synthesis"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/claude"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/codex"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/cursor"
@@ -25,6 +29,8 @@ import (
 )
 
 const (
+	agentAgy            = "agy"
+	agyStubError        = "agy: vendor assembly not implemented yet"
 	maxProbeWorkers     = 8
 	windowContextBuffer = 24 * time.Hour
 )
@@ -64,12 +70,122 @@ var vendorSources = func() []vendorSource {
 			loadFamily: grok.GetSessionFamily,
 			health:     grok.Health,
 		},
+		{
+			name: agentAgy, collect: agy.Collect, loadFacts: agyLoadFacts,
+			loadFamily: agyLoadFamily,
+			health:     agyHealth,
+		},
 	}
 	if vendors.PiCollectionSupported() {
 		sources = append([]vendorSource{{name: vendors.AgentPi, collect: pi.Collect, loadFacts: pi.GetSessionFacts, loadFamily: pi.GetSessionFamily, health: pi.Health}}, sources...)
 	}
 	return sources
 }()
+
+// VendorSourceHooks overrides one entry in vendorSources during tests.
+type VendorSourceHooks struct {
+	Collect    func(context.Context, int64) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error)
+	LoadFacts  func(context.Context, string) (*vendors.ParsedSession, error)
+	LoadFamily func(context.Context, string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error)
+	Health     func(context.Context) vendors.SourceHealth
+}
+
+func SetVendorSourceForTest(agent string, hooks VendorSourceHooks) func() {
+	for i := range vendorSources {
+		if vendorSources[i].name != agent {
+			continue
+		}
+		prev := vendorSources[i]
+		next := prev
+		if hooks.Collect != nil {
+			next.collect = hooks.Collect
+		}
+		if hooks.LoadFacts != nil {
+			next.loadFacts = hooks.LoadFacts
+		}
+		if hooks.LoadFamily != nil {
+			next.loadFamily = hooks.LoadFamily
+		}
+		if hooks.Health != nil {
+			next.health = hooks.Health
+		}
+		vendorSources[i] = next
+		return func() {
+			vendorSources[i] = prev
+		}
+	}
+	return func() {}
+}
+
+// LoadVendorFamily loads one unfinalized session family through the registered
+// vendor source table so streamed discovery and backup capture share test hooks.
+func LoadVendorFamily(ctx context.Context, agent, id string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
+	for _, source := range vendorSources {
+		if source.name != agent {
+			continue
+		}
+		parsed, metadata, err := source.loadFamily(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if metadata == nil {
+			metadata = vendors.EmptySessionMetadata()
+		}
+		return parsed, metadata, nil
+	}
+	return nil, vendors.EmptySessionMetadata(), nil
+}
+
+func agyLoadFacts(ctx context.Context, id string) (*vendors.ParsedSession, error) {
+	parsed, err := agy.GetSessionFacts(ctx, id)
+	if err != nil && err.Error() == agyStubError {
+		return nil, nil
+	}
+	return parsed, err
+}
+
+func agyLoadFamily(ctx context.Context, id string) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
+	parsed, metadata, err := agy.GetSessionFamily(ctx, id)
+	if err != nil && err.Error() == agyStubError {
+		return nil, vendors.EmptySessionMetadata(), nil
+	}
+	return parsed, metadata, err
+}
+
+func agyRootPath() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
+		return filepath.Clean(override), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".gemini", "antigravity-cli"), nil
+}
+
+func agyHealth(ctx context.Context) vendors.SourceHealth {
+	if err := ctx.Err(); err != nil {
+		return vendors.SourceHealth{Agent: agentAgy, Err: err}
+	}
+	root, err := agyRootPath()
+	if err != nil {
+		return vendors.SourceHealth{Agent: agentAgy, Err: err}
+	}
+	info, err := os.Lstat(root)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		info, err = os.Stat(root)
+	}
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return vendors.SourceHealth{Agent: agentAgy, Root: root, Missing: true}
+		}
+		return vendors.SourceHealth{Agent: agentAgy, Root: root, Err: err}
+	}
+	if !info.IsDir() {
+		return vendors.SourceHealth{Agent: agentAgy, Root: root, Missing: true}
+	}
+	return vendors.SourceHealth{Agent: agentAgy, Root: root}
+}
 
 type SourceHealth = vendors.SourceHealth
 
@@ -722,7 +838,7 @@ func remoteInputs(collections map[string]vendors.RemoteCollection, includeLocalA
 	metadata := map[string]*vendors.SessionMetadata{}
 	agents := []string{vendors.AgentClaude, vendors.AgentCodex, vendors.AgentCursor, vendors.AgentOpenCode}
 	if includeLocalAgents {
-		agents = append(agents, vendors.AgentGrok, vendors.AgentPi)
+		agents = append(agents, vendors.AgentGrok, vendors.AgentPi, agentAgy)
 	}
 	for _, agent := range agents {
 		collection, ok := collections[agent]

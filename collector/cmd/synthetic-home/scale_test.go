@@ -46,6 +46,8 @@ func TestSyntheticHomeInventoryCacheAndStreamedDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("COSLASH_HOME", t.TempDir())
@@ -76,8 +78,10 @@ func TestSyntheticHomeInventoryCacheAndStreamedDiscovery(t *testing.T) {
 			counted = strings.HasSuffix(path, ".jsonl") && !strings.Contains(relative, "/subagents/workflows/") || strings.HasPrefix(filepath.Base(path), "agent-") && strings.HasSuffix(path, ".jsonl")
 		case strings.HasPrefix(relative, ".cursor/projects/"):
 			counted = strings.HasSuffix(path, ".jsonl") && !strings.Contains(relative, "scratch-notes-draft")
-		case relative == openCodeDB:
+		case relative == openCodeDB || relative == agyIndexDB:
 			counted = true
+		case strings.HasPrefix(relative, ".gemini/antigravity-cli/brain/"):
+			counted = strings.HasSuffix(relative, "/.system_generated/logs/transcript_full.jsonl")
 		}
 		if counted {
 			info, err := entry.Info()
@@ -95,17 +99,18 @@ func TestSyntheticHomeInventoryCacheAndStreamedDiscovery(t *testing.T) {
 	if report.Files != walked || report.Bytes != walkedBytes || report.Windows.All.Bytes != walkedBytes {
 		t.Fatalf("inventory files/bytes = %d/%d, independent walk = %d/%d", report.Files, report.Bytes, walked, walkedBytes)
 	}
-	if report.DurationMs < 0 || len(report.Agents) != 4 || report.Windows.H24.Sessions > report.Windows.D3.Sessions || report.Windows.D30.Sessions > report.Windows.All.Sessions {
+	if report.DurationMs < 0 || len(report.Agents) != 5 || report.Windows.H24.Sessions > report.Windows.D3.Sessions || report.Windows.D30.Sessions > report.Windows.All.Sessions {
 		t.Fatalf("inventory = %+v", report)
 	}
 
+	expectedSessions := activeManifestSessions(result.Sessions)
 	// Cold pass stores one entry per parsed source; a warm pass parses none.
 	first, err := collector.List(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first) != len(result.Sessions) {
-		t.Fatalf("discovered %d sessions, manifest has %d", len(first), len(result.Sessions))
+	if len(first) != len(expectedSessions) {
+		t.Fatalf("discovered %d sessions, manifest has %d", len(first), len(expectedSessions))
 	}
 	cold := store.Stats()
 	if cold.Stores == 0 || cold.Hits != 0 {
@@ -311,6 +316,7 @@ func TestDefaultImportPlanStaysBoundedAcrossTwoRestarts(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("COSLASH_HOME", t.TempDir())
@@ -323,8 +329,9 @@ func TestDefaultImportPlanStaysBoundedAcrossTwoRestarts(t *testing.T) {
 	for _, item := range discovered {
 		byKey[item.Agent+"/"+item.ID] = item
 	}
-	entries := make([]syncv4.Entry, 0, len(fixture.Sessions))
-	for _, item := range fixture.Sessions {
+	expectedFixture := activeManifestSessions(fixture.Sessions)
+	entries := make([]syncv4.Entry, 0, len(expectedFixture))
+	for _, item := range expectedFixture {
 		key := item.Agent + "/" + item.ID
 		parsed := byKey[key]
 		if parsed == nil {
@@ -628,6 +635,8 @@ func TestScaleCorpusTimings(t *testing.T) {
 		t.Skip("set COSLASH_SCALE_HOME to a generated synthetic home")
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGY_HOME", "")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("COSLASH_HOME", t.TempDir())
