@@ -27,6 +27,7 @@ const AGENT_COLORS: Record<string, string> = {
   'OpenCode': 'var(--opencode)',
   'Cursor': 'var(--cursor)',
   'Pi': 'var(--pi)',
+  'Antigravity': 'var(--agy)',
 };
 
 function PieChart({

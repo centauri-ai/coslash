@@ -151,6 +151,7 @@ export function InspectorFooter({
   remoteLaunchable: boolean;
   remoteResumeHint?: string;
 }) {
+  if (detail.agent === 'agy') return null;
   const opensCursor =
     isLocalSession(detail) && detail.agent === 'cursor' && detail.entrypoint === 'cursor-ide';
 

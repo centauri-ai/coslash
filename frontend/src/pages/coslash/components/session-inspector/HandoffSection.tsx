@@ -157,7 +157,15 @@ export function HandoffSection({
 
   return (
     <div className="@container flex flex-col gap-2">
-      <SectionLabel title={detail.agent === 'grok' ? 'RESUME OR START FRESH' : 'RESUME OR HAND OFF'} />
+      <SectionLabel
+        title={
+          detail.agent === 'grok'
+            ? 'RESUME OR START FRESH'
+            : detail.agent === 'agy'
+              ? 'HAND OFF'
+              : 'RESUME OR HAND OFF'
+        }
+      />
       <div className="bg-coslash-line grid grid-cols-3 gap-px overflow-hidden rounded-lg border @[560px]:grid-cols-5">
         <ReadinessCell label="Context used" value={contextFill?.value} tone={contextFill?.tone} />
         <ReadinessCell label="Compactions" value={String(detail.compactions)} />
@@ -169,7 +177,7 @@ export function HandoffSection({
       <div className="flex flex-wrap items-center gap-2">
         {detail.agent === 'grok' ? (
           <GrokFreshSessionButton detail={detail} />
-        ) : (
+        ) : detail.agent === 'agy' ? null : (
           <DirectedHandoffDialog
             source={detail}
             disabledHint={

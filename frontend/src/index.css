@@ -96,6 +96,10 @@
   --color-grok: var(--cursor);
   --color-grok-bg: var(--cursor-bg);
 
+  /* vendor: Antigravity */
+  --color-agy: var(--agy);
+  --color-agy-bg: var(--agy-bg);
+
   /* coSlash session views: a cooler neutral ramp than the shared greys,
      defined on .coslash-shell so the page can theme itself */
   --color-coslash-bg: var(--coslash-bg);
@@ -164,6 +168,8 @@
   --pi-bg: #f0e9f8;
   --cursor: #242424;
   --cursor-bg: #e8e8e8;
+  --agy: #8f325d;
+  --agy-bg: #f9eaf1;
   --subagent: #0b7c91;
   --subagent-bg: #dff4f7;
   --subagent-card: #f2fbfc;
@@ -236,6 +242,8 @@
   --pi-bg: #352842;
   --cursor: #ededed;
   --cursor-bg: #303030;
+  --agy: #e89ec0;
+  --agy-bg: #341b28;
   --subagent: #38b6cd;
   --subagent-bg: #0d2b32;
   --subagent-card: #0c1315;
