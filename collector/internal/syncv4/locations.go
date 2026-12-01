@@ -68,7 +68,7 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if p.Version > e.ListedLocationVersion && p.Version > r.attemptedLocations[e.Key] {
+		if p.Version > max(e.ListedLocationVersion, e.AttemptedLocationVersion) {
 			newLocationChange = true
 		}
 		slices.Reverse(p.Locations)
@@ -109,11 +109,8 @@ func (r *Runner) syncLocations(ctx context.Context) error {
 			if len(batch) == 0 {
 				continue
 			}
-			if r.attemptedLocations == nil {
-				r.attemptedLocations = make(map[string]int64, len(batch))
-			}
-			for _, item := range batch {
-				r.attemptedLocations[item.LocalKeyHash] = max(r.attemptedLocations[item.LocalKeyHash], item.LocationVersion)
+			if err := r.Queue.recordLocationAttempts(batch); err != nil {
+				return err
 			}
 			results, err := listBatchIsolating(ctx, lister, batch)
 			if err != nil {
@@ -152,6 +149,32 @@ func (q *Queue) eligibleLocationItems(items []hubclient.V4ListItem) []hubclient.
 		}
 	}
 	return batch
+}
+
+func (q *Queue) recordLocationAttempts(batch []hubclient.V4ListItem) error {
+	attempted := make(map[string]int64, len(batch))
+	for _, item := range batch {
+		attempted[item.LocalKeyHash] = max(attempted[item.LocalKeyHash], item.LocationVersion)
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	previous := slices.Clone(q.state.Entries)
+	changed := false
+	for i := range q.state.Entries {
+		entry := &q.state.Entries[i]
+		if version := attempted[entry.Key]; version > entry.AttemptedLocationVersion {
+			entry.AttemptedLocationVersion = version
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := q.save(); err != nil {
+		q.state.Entries = previous
+		return err
+	}
+	return nil
 }
 
 func (q *Queue) recordLocationResults(batch []hubclient.V4ListItem, results []hubclient.V4ListResult, now time.Time) error {

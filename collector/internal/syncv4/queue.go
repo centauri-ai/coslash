@@ -31,7 +31,8 @@ const (
 type Entry struct {
 	LocationCWD string `json:"locationCwd,omitempty"`
 
-	ListedLocationVersion int64 `json:"listedLocationVersion,omitempty"`
+	ListedLocationVersion    int64 `json:"listedLocationVersion,omitempty"`
+	AttemptedLocationVersion int64 `json:"attemptedLocationVersion,omitempty"`
 
 	Key                  string                          `json:"key"`
 	Selection            sessionbackupproducer.Selection `json:"selection"`
@@ -297,6 +298,7 @@ func (q *Queue) Rebind(binding string) error {
 			entry.SyncedActivity, entry.SyncedSourceRevision = 0, ""
 			entry.BundleID, entry.ContentSHA256, entry.UploadID, entry.SessionID, entry.RevisionID, entry.FailureCode = "", "", "", "", "", ""
 			entry.ListedLocationVersion = 0
+			entry.AttemptedLocationVersion = 0
 			entry.Listed, entry.ListRejected, entry.ServerLeftOut = false, false, false
 			entry.Manifest, entry.Attempt = nil, 0
 			entry.Frozen, entry.LastSentAt = nil, 0
@@ -1113,6 +1115,7 @@ func (q *Queue) update(entry Entry, line *LogLine) error {
 			}
 			entry.LocationCWD = stored.LocationCWD
 			entry.ListedLocationVersion = stored.ListedLocationVersion
+			entry.AttemptedLocationVersion = stored.AttemptedLocationVersion
 			priorEntry := q.state.Entries[i]
 			priorDiscards := slices.Clone(q.state.DiscardBundles)
 			priorLog, priorLogSeq := slices.Clone(q.state.Log), q.state.LogSeq
