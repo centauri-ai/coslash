@@ -156,7 +156,7 @@ func planDiscovery(ctx context.Context, opts DiscoverOptions) (*discoveryPlan, e
 	}
 	byAgent := map[string][]string{}
 	for _, file := range snapshot.Files {
-		if file.Agent != vendors.AgentOpenCode && !(file.Agent == agentAgy && file.FamilyID == "database") {
+		if file.Agent != vendors.AgentOpenCode && !(file.Agent == vendors.AgentAgy && file.FamilyID == "database") {
 			byAgent[file.Agent] = append(byAgent[file.Agent], file.Path)
 		}
 	}
@@ -309,12 +309,12 @@ func planDiscovery(ctx context.Context, opts DiscoverOptions) (*discoveryPlan, e
 			plan.families = append(plan.families, family{agent: vendors.AgentGrok, id: ref.ID, activityMs: activityMs, bytes: sourceBytes(members), grok: &ref})
 		}
 	}
-	if len(byAgent[agentAgy]) > 0 {
+	if len(byAgent[vendors.AgentAgy]) > 0 {
 		var agyDBBytes int64
 		filesByFamily := map[string][]string{}
 		familyOrder := []string{}
 		for _, file := range snapshot.Files {
-			if file.Agent != agentAgy {
+			if file.Agent != vendors.AgentAgy {
 				continue
 			}
 			if file.FamilyID == "database" {
@@ -333,7 +333,7 @@ func planDiscovery(ctx context.Context, opts DiscoverOptions) (*discoveryPlan, e
 		for _, id := range familyOrder {
 			members := filesByFamily[id]
 			plan.families = append(plan.families, family{
-				agent:      agentAgy,
+				agent:      vendors.AgentAgy,
 				id:         id,
 				activityMs: newest(members),
 				bytes:      sourceBytes(members) + dbShare,
@@ -513,7 +513,7 @@ func (plan *discoveryPlan) parseBatch(ctx context.Context, batch []family) ([]*s
 			opencodeIDs = append(opencodeIDs, item.id)
 			continue
 		}
-		if item.agent == agentAgy {
+		if item.agent == vendors.AgentAgy {
 			agyIDs = append(agyIDs, item.id)
 			continue
 		}
@@ -583,12 +583,12 @@ func (plan *discoveryPlan) parseBatch(ctx context.Context, batch []family) ([]*s
 		metadata[vendors.AgentOpenCode] = plan.metadata[vendors.AgentOpenCode]
 	}
 	for _, id := range agyIDs {
-		items, agyMetadata, err := collector.LoadVendorFamily(ctx, agentAgy, id)
+		items, agyMetadata, err := collector.LoadVendorFamily(ctx, vendors.AgentAgy, id)
 		if err != nil {
 			return nil, err
 		}
 		parsed = append(parsed, items...)
-		metadata[agentAgy] = mergeMetadata(metadata[agentAgy], agyMetadata)
+		metadata[vendors.AgentAgy] = mergeMetadata(metadata[vendors.AgentAgy], agyMetadata)
 	}
 	return collector.FinalizeBatch(ctx, parsed, metadata)
 }
