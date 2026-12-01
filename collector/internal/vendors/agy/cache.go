@@ -3,6 +3,7 @@ package agy
 import (
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 )
@@ -16,6 +17,7 @@ type cachedTranscriptExtra struct {
 	InTurn        bool           `json:"inTurn,omitempty"`
 	Title         string         `json:"title,omitempty"`
 	LastReply     string         `json:"lastReply,omitempty"`
+	LastAt        time.Time      `json:"lastAt,omitempty"`
 }
 
 func transcriptFingerprint(id string, info fs.FileInfo) string {
