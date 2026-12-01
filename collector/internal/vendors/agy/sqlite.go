@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// readOnlyDSN opens agy's SQLite index read-only. It mirrors the OpenCode
+// ReadOnlyDSN opens agy's SQLite index read-only. It mirrors the OpenCode
 // reader: no immutable=1, so recent WAL writes stay visible.
-func readOnlyDSN(path string) string {
+func ReadOnlyDSN(path string) string {
 	urlPath := path
 	if runtime.GOOS == "windows" {
 		urlPath = filepath.ToSlash(path)
@@ -28,6 +28,6 @@ func readOnlyDSN(path string) string {
 	}).String()
 }
 
-// The index reader (index.go) calls readOnlyDSN; this keeps the skeleton
-// lint-clean until it lands.
-var _ = readOnlyDSN
+func readOnlyDSN(path string) string {
+	return ReadOnlyDSN(path)
+}

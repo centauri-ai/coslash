@@ -9,6 +9,7 @@ import (
 
 	"github.com/centauri-ai/coslash/collector/internal/session"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 )
 
 func setIsolatedCollectorEnv(t *testing.T) string {
@@ -31,7 +32,7 @@ func TestAgyStubVendorRegistrationIsErrorFree(t *testing.T) {
 	sources := Sources(ctx)
 	var agySource *SourceHealth
 	for i := range sources {
-		if sources[i].Agent == "agy" {
+		if sources[i].Agent == vendors.AgentAgy {
 			agySource = &sources[i]
 			break
 		}
@@ -51,7 +52,7 @@ func TestAgyStubVendorRegistrationIsErrorFree(t *testing.T) {
 	linkPath := filepath.Join(t.TempDir(), "agy-link")
 	if err := os.Symlink(targetDir, linkPath); err == nil {
 		t.Setenv("AGY_HOME", linkPath)
-		health := agyHealth(ctx)
+		health := agy.Health(ctx)
 		if health.Missing || health.Err != nil || health.Root != linkPath {
 			t.Fatalf("symlinked AGY_HOME health = %+v", health)
 		}
@@ -60,7 +61,7 @@ func TestAgyStubVendorRegistrationIsErrorFree(t *testing.T) {
 	if err := os.MkdirAll(wantRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if health := agyHealth(ctx); health.Missing || health.Err != nil {
+	if health := agy.Health(ctx); health.Missing || health.Err != nil {
 		t.Fatalf("existing agy root health = %+v", health)
 	}
 
@@ -68,7 +69,7 @@ func TestAgyStubVendorRegistrationIsErrorFree(t *testing.T) {
 	if err != nil || len(sessions) != 0 {
 		t.Fatalf("List = %v, err = %v", sessions, err)
 	}
-	for _, agent := range []string{"", "agy"} {
+	for _, agent := range []string{"", vendors.AgentAgy} {
 		facts, err := GetSessionFacts(ctx, agent, "missing-agy-id")
 		if err != nil || facts != nil {
 			t.Fatalf("GetSessionFacts(%q) = %v, err = %v", agent, facts, err)
@@ -78,15 +79,15 @@ func TestAgyStubVendorRegistrationIsErrorFree(t *testing.T) {
 			t.Fatalf("GetSessionForPreview(%q) = %v, err = %v", agent, preview, err)
 		}
 	}
-	detail, err := GetSessionDetail(ctx, "agy", "missing-agy-id")
+	detail, err := GetSessionDetail(ctx, vendors.AgentAgy, "missing-agy-id")
 	if err != nil || detail != nil {
 		t.Fatalf("GetSessionDetail = %v, err = %v", detail, err)
 	}
-	changes, err := GetSessionChanges(ctx, "agy", "missing-agy-id")
+	changes, err := GetSessionChanges(ctx, vendors.AgentAgy, "missing-agy-id")
 	if err != nil || changes != nil {
 		t.Fatalf("GetSessionChanges = %v, err = %v", changes, err)
 	}
-	family, metadata, err := LoadVendorFamily(ctx, "agy", "missing-agy-id")
+	family, metadata, err := LoadVendorFamily(ctx, vendors.AgentAgy, "missing-agy-id")
 	if err != nil || len(family) != 0 || metadata == nil {
 		t.Fatalf("LoadVendorFamily = %v, metadata=%v, err=%v", family, metadata, err)
 	}
@@ -99,7 +100,7 @@ func fakeAgyFamily(workDir string) ([]*vendors.ParsedSession, *vendors.SessionMe
 	parent := &vendors.ParsedSession{
 		Session: &session.Session{
 			ID:               "11111111-2222-4333-8444-555555555555",
-			Agent:            "agy",
+			Agent:            vendors.AgentAgy,
 			WorkingDirectory: workDir,
 			StartedAt:        started,
 			LastActivityTime: ended,
@@ -129,7 +130,7 @@ func fakeAgyFamily(workDir string) ([]*vendors.ParsedSession, *vendors.SessionMe
 		InTurn:   true,
 		Session: &session.Session{
 			ID:               "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-			Agent:            "agy",
+			Agent:            vendors.AgentAgy,
 			WorkingDirectory: workDir,
 			StartedAt:        started + 5_000,
 			LastActivityTime: ended + 5_000,
@@ -160,7 +161,7 @@ func TestFakeAgyVendorFlowsThroughCollectorPaths(t *testing.T) {
 	const rootID = "11111111-2222-4333-8444-555555555555"
 	const childID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 
-	restore := SetVendorSourceForTest("agy", VendorSourceHooks{
+	restore := SetVendorSourceForTest(vendors.AgentAgy, VendorSourceHooks{
 		Collect: func(context.Context, int64) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
 			family, meta := fakeAgyFamily(workDir)
 			return family, meta, nil
@@ -187,7 +188,7 @@ func TestFakeAgyVendorFlowsThroughCollectorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed) != 1 || listed[0].Agent != "agy" || listed[0].ID != rootID {
+	if len(listed) != 1 || listed[0].Agent != vendors.AgentAgy || listed[0].ID != rootID {
 		t.Fatalf("List = %+v", listed)
 	}
 	got := listed[0]
@@ -206,25 +207,25 @@ func TestFakeAgyVendorFlowsThroughCollectorPaths(t *testing.T) {
 	if err != nil || preview == nil || preview.ID != rootID {
 		t.Fatalf("GetSessionForPreview(child) = %+v, err = %v", preview, err)
 	}
-	detail, err := GetSessionDetail(ctx, "agy", rootID)
+	detail, err := GetSessionDetail(ctx, vendors.AgentAgy, rootID)
 	if err != nil || detail == nil || detail.ID != rootID || len(detail.Subagents) != 1 {
 		t.Fatalf("GetSessionDetail = %+v, err = %v", detail, err)
 	}
-	changes, err := GetSessionChanges(ctx, "agy", rootID)
+	changes, err := GetSessionChanges(ctx, vendors.AgentAgy, rootID)
 	if err != nil || changes == nil || changes.ID != rootID {
 		t.Fatalf("GetSessionChanges = %+v, err = %v", changes, err)
 	}
 
 	family, meta := fakeAgyFamily(workDir)
 	localPortable, err := ComposePortable(ctx, vendors.LocalReadSource, map[string]vendors.RemoteCollection{
-		"agy": {Sessions: family, Metadata: meta},
+		vendors.AgentAgy: {Sessions: family, Metadata: meta},
 	})
 	if err != nil || len(localPortable) != 2 {
 		t.Fatalf("ComposePortable(local) = %+v, err = %v", localPortable, err)
 	}
 	familyRemote, metaRemote := fakeAgyFamily(workDir)
 	remotePortable, err := ComposePortable(ctx, nil, map[string]vendors.RemoteCollection{
-		"agy": {Sessions: familyRemote, Metadata: metaRemote},
+		vendors.AgentAgy: {Sessions: familyRemote, Metadata: metaRemote},
 	})
 	if err != nil || len(remotePortable) != 0 {
 		t.Fatalf("ComposePortable(remote) = %+v, err = %v", remotePortable, err)
@@ -233,26 +234,26 @@ func TestFakeAgyVendorFlowsThroughCollectorPaths(t *testing.T) {
 
 func TestAgySubagentStatusTransitions(t *testing.T) {
 	parent := &vendors.ParsedSession{
-		Session: &session.Session{Agent: "agy", ID: "parent"},
+		Session: &session.Session{Agent: vendors.AgentAgy, ID: "parent"},
 		Spawns:  map[string]vendors.SpawnState{"call-1": {Completed: true}},
 	}
 	checked := vendors.EmptySessionMetadata()
 	checked.LivenessChecked = true
 
 	t.Run("stopped is aborted", func(t *testing.T) {
-		child := &vendors.ParsedSession{Session: &session.Session{Agent: "agy", ID: "c"}, SpawnKey: "call-1", Stopped: true, InTurn: true}
+		child := &vendors.ParsedSession{Session: &session.Session{Agent: vendors.AgentAgy, ID: "c"}, SpawnKey: "call-1", Stopped: true, InTurn: true}
 		if got := subagentStatus(child, parent, checked, true); got != session.SubagentAborted {
 			t.Fatalf("got %q, want %q", got, session.SubagentAborted)
 		}
 	})
 	t.Run("settled turn is returned", func(t *testing.T) {
-		child := &vendors.ParsedSession{Session: &session.Session{Agent: "agy", ID: "c"}, SpawnKey: "call-1", InTurn: false}
+		child := &vendors.ParsedSession{Session: &session.Session{Agent: vendors.AgentAgy, ID: "c"}, SpawnKey: "call-1", InTurn: false}
 		if got := subagentStatus(child, parent, checked, true); got != session.SubagentReturned {
 			t.Fatalf("got %q, want %q", got, session.SubagentReturned)
 		}
 	})
 	t.Run("in-turn without live lock when liveness checked is aborted", func(t *testing.T) {
-		child := &vendors.ParsedSession{Session: &session.Session{Agent: "agy", ID: "c"}, SpawnKey: "call-1", InTurn: true}
+		child := &vendors.ParsedSession{Session: &session.Session{Agent: vendors.AgentAgy, ID: "c"}, SpawnKey: "call-1", InTurn: true}
 		if got := subagentStatus(child, parent, checked, true); got != session.SubagentAborted {
 			t.Fatalf("got %q, want %q", got, session.SubagentAborted)
 		}
@@ -261,7 +262,7 @@ func TestAgySubagentStatusTransitions(t *testing.T) {
 		live := vendors.EmptySessionMetadata()
 		live.LivenessChecked = true
 		live.Sessions["c"] = &vendors.SessionEnrichment{Live: "working"}
-		child := &vendors.ParsedSession{Session: &session.Session{Agent: "agy", ID: "c"}, SpawnKey: "call-1", InTurn: true}
+		child := &vendors.ParsedSession{Session: &session.Session{Agent: vendors.AgentAgy, ID: "c"}, SpawnKey: "call-1", InTurn: true}
 		if got := subagentStatus(child, parent, live, true); got != session.SubagentRunning {
 			t.Fatalf("got %q, want %q", got, session.SubagentRunning)
 		}

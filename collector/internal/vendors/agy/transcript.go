@@ -73,6 +73,8 @@ type transcript struct {
 	SystemMessages int
 	Errors         int
 	UnknownTypes   int
+	MalformedLines int
+	EOFUnpaired    int
 	Tools          []toolEvent
 	Usage          []callUsage
 	SubagentCalls  []subagentCall
@@ -132,11 +134,16 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 		turnRecapMs = 0
 	}
 
+	firstLine := true
 	for {
 		line, hasNewline, atEOF, err := trReadLine(reader, trMaxBytes-totalBytes)
 		totalBytes += len(line)
 		if err != nil {
 			return nil, err
+		}
+		if firstLine && len(line) > 0 {
+			line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf"))
+			firstLine = false
 		}
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
@@ -144,6 +151,7 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 				if !hasNewline && atEOF {
 					break
 				}
+				out.MalformedLines++
 				continue
 			}
 			var step trRawStep
@@ -151,6 +159,7 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 				if !hasNewline && atEOF {
 					break
 				}
+				out.MalformedLines++
 				continue
 			}
 
@@ -210,7 +219,7 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 					idx := len(out.Tools)
 					out.Tools = append(out.Tools, toolEvent{
 						Name: call.Name,
-						Args: call.Args,
+						Args: trFilterToolArgs(call.Name, call.Args),
 						At:   stepAt,
 					})
 					queue = append(queue, idx)
@@ -246,7 +255,7 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 					queue = queue[1:]
 					status := cmp.Or(step.Status, "DONE")
 					out.Tools[idx].Status = status
-					out.Tools[idx].Result = result
+					out.Tools[idx].Result = session.TruncateOutput(result)
 					out.Tools[idx].Background = status == "RUNNING"
 				}
 				if step.Status == "ERROR" {
@@ -269,6 +278,7 @@ func parseTranscript(r io.Reader, live bool) (*transcript, error) {
 	}
 
 	flushTurnRecap()
+	out.EOFUnpaired = len(queue)
 	for _, idx := range queue {
 		if live {
 			out.Tools[idx].InFlight = true
@@ -652,6 +662,58 @@ func trStringArg(args map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func trFilterToolArgs(name string, args map[string]any) map[string]any {
+	if len(args) == 0 {
+		return nil
+	}
+	switch name {
+	case "run_command":
+		return trFilterStringKeys(args, "CommandLine", "toolSummary")
+	case "edit_file":
+		return trFilterStringKeys(args, "Path", "Target", "Replacement")
+	case "write_file":
+		return trFilterStringKeys(args, "Path", "Content", "CodeContent", "Contents")
+	case "replace_file_content":
+		return trFilterStringKeys(args, "Path", "TargetFile", "TargetContent", "Target", "ReplacementContent", "Replacement")
+	case "multi_replace_file_content":
+		kept := trFilterStringKeys(args, "Path", "TargetFile")
+		if rawChunks, ok := args["ReplacementChunks"].([]any); ok && len(rawChunks) > 0 {
+			chunks := make([]any, 0, len(rawChunks))
+			for _, rc := range rawChunks {
+				if cm, ok := rc.(map[string]any); ok {
+					if filtered := trFilterStringKeys(cm, "TargetContent", "Target", "ReplacementContent", "Replacement"); len(filtered) > 0 {
+						chunks = append(chunks, filtered)
+					}
+				}
+			}
+			if len(chunks) > 0 {
+				if kept == nil {
+					kept = map[string]any{}
+				}
+				kept["ReplacementChunks"] = chunks
+			}
+		}
+		return kept
+	case "invoke_subagent":
+		return trFilterStringKeys(args, "TypeName", "Prompt", "Role")
+	default:
+		return nil
+	}
+}
+
+func trFilterStringKeys(args map[string]any, keys ...string) map[string]any {
+	var out map[string]any
+	for _, k := range keys {
+		if v, ok := args[k].(string); ok && v != "" {
+			if out == nil {
+				out = make(map[string]any, len(keys))
+			}
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func trClampUTF8(text string, limit int) string {

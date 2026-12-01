@@ -99,7 +99,7 @@ func subagentStatus(
 	if child.Stopped {
 		return session.SubagentAborted
 	}
-	if child.Session.Agent == agentAgy {
+	if child.Session.Agent == vendors.AgentAgy {
 		if !child.InTurn {
 			return session.SubagentReturned
 		}
