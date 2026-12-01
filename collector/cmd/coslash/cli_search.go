@@ -62,7 +62,7 @@ func searchStatusPath(args []string) (string, error) {
 	}
 	if len(args) == 1 {
 		triple := strings.SplitN(args[0], "/", 3)
-		if agent, id, ok := parseLocalSessionSelector(args[0]); ok && len(triple) != 3 {
+		if agent, id, ok := parseLocalSessionSelector(args[0]); ok {
 			triple = []string{localSourceID, agent, id}
 		}
 		if len(triple) != 3 || triple[0] == "" || triple[1] == "" || triple[2] == "" {
