@@ -16,6 +16,8 @@ import (
 const interruptMarker = "[Request interrupted by user"
 
 type claudeSessionAnalysis struct {
+	browserUse               bool
+	agentWorker              bool
 	sessionID                string
 	sessionKind              string
 	rowUUIDs                 map[string]struct{}
@@ -233,6 +235,7 @@ func analyzeClaudeSessionSource(
 			return nil, err
 		}
 		skills.note(row)
+		analysis.agentWorker = analysis.agentWorker || (row.IsSidechain && row.AgentID != "")
 		if row.SessionID != "" {
 			analysis.sessionID = row.SessionID
 		}
@@ -338,6 +341,7 @@ func analyzeClaudeSessionSource(
 			for _, block := range blocks {
 				if block.Type == "tool_use" {
 					analysis.toolUseCount++
+					analysis.browserUse = analysis.browserUse || session.BrowserTool(block.Name)
 					if block.ID != "" {
 						if tool := session.IsPullRequestCreateTool(block.Name); tool || session.IsPullRequestCreate(block.Input.Command) {
 							pullRequestCreates[block.ID] = tool
@@ -554,6 +558,8 @@ func (analysis *claudeSessionAnalysis) unifiedSession(filePath string) *session.
 	}
 	summary = session.Truncate(summary, session.TruncateTextLimit)
 	unifiedSession := session.Session{
+		BrowserUse:          analysis.browserUse,
+		AgentWorker:         analysis.agentWorker,
 		Agent:               vendors.AgentClaude,
 		ID:                  sessionID,
 		RecordedDirectories: analysis.recordedDirectories, WorkingDirectory: analysis.workingDirectory,

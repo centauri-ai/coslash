@@ -165,6 +165,8 @@ func TestFieldPrivacyAllowlistIsComplete(t *testing.T) {
 		"TokensKnown":       false, "TokensUnavailable": false, "CostUnavailable": false, "UnattributedTokens": false, "TranscriptPath": false,
 		"ActivityFallback": false, "DetailRevision": false, "Entrypoint": true,
 		"LocalSSHMirror": false,
+		"BrowserUse":     false,
+		"AgentWorker":    false,
 		"ReviewPending":  false, "ReviewError": false,
 		"CommitLog": true, "SessionDetails": true,
 	})

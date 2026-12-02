@@ -16,6 +16,8 @@ var (
 )
 
 type claudeSessionRecord struct {
+	IsSidechain          bool            `json:"isSidechain"`
+	AgentID              string          `json:"agentId"`
 	SessionID            string          `json:"sessionId"`
 	SessionKind          string          `json:"sessionKind"`
 	RowUUID              string          `json:"uuid"`

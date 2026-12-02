@@ -47,6 +47,8 @@ var census = map[string]decision{
 	"SynthesisRevision":   {false, "local synthesis revision"},
 	"ActivityFallback":    {false, "local collection-time fallback marker"},
 	"LocalSSHMirror":      {false, "local Desktop SSH mirror marker"},
+	"BrowserUse":          {false, "local browser analytics marker"},
+	"AgentWorker":         {false, "local agent-worker analytics marker"},
 	"DetailRevision":      {false, "local detail cache revision"},
 	"Entrypoint":          {true, "bounded session.entrypoint"},
 	"ReviewPending":       {false, "local review state"},

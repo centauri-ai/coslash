@@ -71,3 +71,8 @@ Code: `collector/internal/vendors/codex/`. This package reads Codex CLI rollouts
 - Fork presentation is not decided. Counters, timeline rows, and commands in a fork include inherited history.
 - It is not known if Codex will add exit codes for function calls. The `Errors: 0` constant assumes that it does not (`parse.go`).
 - Allow-once approval decisions are not in the rollout. If Codex adds `serverRequest/resolved` events, Waiting can clear earlier (`parse.go` comment).
+
+## Local browser analytics
+
+Recognized MCP browser operations contribute a local `BrowserUse` marker; prompts, quoted examples, comments, web searches, and tool discovery do not. The marker is cached separately from API JSON and excluded from portable revisions. Native call fixtures use vendor version unknown, 2026-12-01; see the browser tests beside the parser. Browser operations are observed attempts, not proof that a check succeeded.
+Codex code-mode inputs also recognize direct `tools.mcp__…` browser calls and inspect every static shell command, including commands after the first one. Inline browser scripts are inspected without execution; arbitrary script files and package aliases remain opaque.

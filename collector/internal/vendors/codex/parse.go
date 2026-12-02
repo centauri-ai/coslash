@@ -18,6 +18,7 @@ import (
 )
 
 type codexSessionAnalysis struct {
+	browserUse       bool
 	sessionID        string
 	forkedFromID     string
 	parentThreadID   string
@@ -436,6 +437,13 @@ func analyzeCodexSessionSource(
 				}
 			case "custom_tool_call", "function_call":
 				analysis.toolUseCount++
+				analysis.browserUse = analysis.browserUse || session.BrowserTool(row.Payload.Name)
+				if row.Payload.Name == "exec" || row.Payload.Name == "exec_command" {
+					analysis.browserUse = analysis.browserUse || (row.Payload.Name == "exec" && session.BrowserScript(payloadText(row.Payload)))
+					for _, command := range commandsFrom(row.Payload) {
+						analysis.browserUse = analysis.browserUse || session.BrowserCommand(command)
+					}
+				}
 				if command, ok := commandFrom(row.Payload); ok {
 					analysis.commands.NoteCall(row.Payload.CallID, command, "")
 				}
@@ -571,6 +579,7 @@ func (analysis *codexSessionAnalysis) unifiedSession(filePath string) *session.S
 		unifiedSessionDetails.FirstPrompt = &analysis.firstUserPrompt
 	}
 	unifiedSession := session.Session{
+		BrowserUse:          analysis.browserUse,
 		Agent:               vendors.AgentCodex,
 		ID:                  sessionID,
 		RecordedDirectories: analysis.recordedDirectories, WorkingDirectory: analysis.workingDirectory,

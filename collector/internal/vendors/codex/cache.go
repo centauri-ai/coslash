@@ -9,7 +9,7 @@ import (
 
 // ParserVersion identifies this exporter's parse output. Bumping it
 // invalidates only Codex entries in the local parse cache.
-const ParserVersion = "codex-9"
+const ParserVersion = "codex-10"
 
 type cachedSample struct {
 	Model string          `json:"model"`
