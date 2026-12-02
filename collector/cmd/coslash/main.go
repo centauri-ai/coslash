@@ -781,6 +781,8 @@ func routesWithOnboarding(
 	}
 	mux := http.NewServeMux()
 	api := http.NewServeMux()
+	archetypes := newArchetypeHandler(mgr, remoteManager)
+	api.Handle("GET /api/insights/archetype", archetypes)
 	if service.shutdown != nil {
 		api.HandleFunc("POST /api/shutdown", func(w http.ResponseWriter, _ *http.Request) {
 			select {
@@ -825,7 +827,7 @@ func routesWithOnboarding(
 			handleExactSession(w, r, collector.GetSessionForPreview)
 			return
 		}
-		handleList(w, r, mgr, reviewManager, remoteManager)
+		handleList(w, r, mgr, reviewManager, remoteManager, archetypes)
 	})
 	api.HandleFunc("GET /api/synthesis-costs", func(w http.ResponseWriter, r *http.Request) {
 		handleSynthesisCosts(w, r, mgr)
