@@ -1,0 +1,21 @@
+.archetype-replay-step {
+  animation: archetype-replay-reveal 250ms ease both;
+}
+.archetype-replay-show-all .archetype-replay-step {
+  animation: none;
+}
+@keyframes archetype-replay-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .archetype-replay-step {
+    animation: none;
+  }
+}

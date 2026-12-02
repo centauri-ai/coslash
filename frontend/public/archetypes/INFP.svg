@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 235" role="img" aria-label="Mediator: A seedling growing from an open terminal.">
+<ellipse cx="120" cy="212" rx="65" ry="7" fill="#20674c" opacity=".10"/>
+<g class="character" style="color:#20674c">
+<path d="M92 181 88 204H76M135 181 145 204H157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M75 131Q48 134 61 156M151 131Q177 132 172 157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M85 85Q117 65 146 86Q166 101 162 136L156 170Q152 192 125 192H94Q69 188 67 166L70 116Q71 95 85 85Z" fill="#33a474" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M76 153Q102 174 158 154L155 174Q147 189 128 189H94Q77 185 72 170Z" fill="#20674c" stroke="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M83 93Q95 84 107 84" fill="none" stroke="#b4dfc5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="100" width="75" height="42" rx="17" fill="#20674c" stroke="none" stroke-width="2"/>
+<rect x="87" y="108" width="9" height="15" rx="4" fill="#fff8e7" stroke="none" stroke-width="2"/>
+<rect x="123" y="108" width="9" height="15" rx="4" fill="#fff8e7" stroke="none" stroke-width="2"/>
+<path d="M108 130Q114 133 120 129" fill="none" stroke="#fff8e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="84" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<circle cx="148" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<path d="M109 174 120 153" fill="none" stroke="#fff8e7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M117 75 124 54" fill="none" stroke="#20674c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="121" y="40" width="8" height="19" rx="4" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<path d="M71 89Q63 68 101 60Q138 46 158 76L153 91Z" fill="#33a474" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M119 58 125 47" fill="none" stroke="#20674c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M79 90Q114 78 152 89" fill="none" stroke="#20674c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="133" y="157" width="66" height="35" rx="7" fill="#20674c" stroke="none" stroke-width="2"/>
+<path d="M145 168 151 173 145 178M158 178H168" fill="none" stroke="#fff8e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M172 157V125" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M172 142Q148 140 151 122Q173 122 172 142Z" fill="#33a474" stroke="#20674c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M172 132Q174 109 192 112Q194 132 172 132Z" fill="#b4dfc5" stroke="#20674c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

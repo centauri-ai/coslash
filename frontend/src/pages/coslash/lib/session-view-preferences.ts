@@ -8,7 +8,7 @@ import {
 import { SESSION_RANGES, type SessionRange } from '@/pages/coslash/lib/session-range';
 
 export type SessionListDensity = 'comfortable' | 'compact';
-export type SessionView = 'list' | 'board' | 'insights';
+export type SessionView = 'list' | 'board' | 'insights' | 'archetype';
 export type SessionSort = {
   key: 'title' | 'recent' | 'cost';
   dir: 'asc' | 'desc';

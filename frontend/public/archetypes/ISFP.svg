@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 235" role="img" aria-label="Adventurer: A pixel paintbrush and a palette of possibilities.">
+<ellipse cx="120" cy="212" rx="65" ry="7" fill="#8c6823" opacity=".10"/>
+<g class="character" style="color:#8c6823">
+<path d="M92 181 88 204H76M135 181 145 204H157" fill="none" stroke="#8c6823" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M75 131Q48 134 61 156M151 131Q177 132 172 157" fill="none" stroke="#8c6823" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M87 84Q123 70 150 93Q172 117 157 164Q151 188 128 191H94Q68 186 70 164L69 119Q70 94 87 84Z" fill="#e4ae3a" stroke="#8c6823" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M76 153Q102 174 158 154L155 174Q147 189 128 189H94Q77 185 72 170Z" fill="#8c6823" stroke="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M83 93Q95 84 107 84" fill="none" stroke="#f5dfa2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="100" width="75" height="42" rx="17" fill="#8c6823" stroke="none" stroke-width="2"/>
+<rect x="87" y="108" width="9" height="15" rx="4" fill="#fff8e7" stroke="none" stroke-width="2"/>
+<rect x="123" y="108" width="9" height="15" rx="4" fill="#fff8e7" stroke="none" stroke-width="2"/>
+<path d="M108 130Q114 133 120 129" fill="none" stroke="#fff8e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="84" cy="132" r="3" fill="#e4ae3a" stroke="none" stroke-width="2"/>
+<circle cx="148" cy="132" r="3" fill="#e4ae3a" stroke="none" stroke-width="2"/>
+<path d="M109 174 120 153" fill="none" stroke="#fff8e7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M117 75 124 54" fill="none" stroke="#8c6823" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="121" y="40" width="8" height="19" rx="4" fill="#f5dfa2" stroke="#8c6823" stroke-width="2"/>
+<path d="M71 89Q63 68 101 60Q138 46 158 76L153 91Z" fill="#e4ae3a" stroke="#8c6823" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M119 58 125 47" fill="none" stroke="#8c6823" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M79 90Q114 78 152 89" fill="none" stroke="#8c6823" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M161 178 190 126" fill="none" stroke="#8c6823" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M184 132Q177 119 195 105Q200 122 193 133Z" fill="#e4ae3a" stroke="#8c6823" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M139 158Q156 154 163 168Q170 186 150 194Q133 200 128 184Q121 166 139 158Z" fill="#f5dfa2" stroke="#8c6823" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="169" r="4" fill="#88619a" stroke="none" stroke-width="2"/>
+<circle cx="139" cy="183" r="4" fill="#33a474" stroke="none" stroke-width="2"/>
+<circle cx="154" cy="180" r="4" fill="#4298b4" stroke="none" stroke-width="2"/>
+</g>
+</svg>

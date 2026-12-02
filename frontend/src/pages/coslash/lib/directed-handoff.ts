@@ -32,7 +32,9 @@ type SelectionAction =
 
 export function handoffSelection(state: HandoffSelection, action: SelectionAction): HandoffSelection {
   if (action.type === 'view')
-    return action.view === 'insights' ? { selectedSessionKey: null, pendingTargetKey: null } : state;
+    return action.view === 'insights' || action.view === 'archetype'
+      ? { selectedSessionKey: null, pendingTargetKey: null }
+      : state;
   if (action.type === 'select') return { selectedSessionKey: action.key, pendingTargetKey: null };
   if (action.type === 'pending') return { ...state, pendingTargetKey: action.key };
   if (action.type === 'found')
