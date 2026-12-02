@@ -14,6 +14,7 @@ This folder records the load-bearing decisions of coSlash that the code cannot e
 
 ## Index
 
+- [Session archetypes are on-device derived analytics](on-device-session-archetype.md) - Read if: you change AMBTI scoring, replay, filters, coverage, parser availability, or analytics privacy.
 - [Session decisions carry cite-checked evidence](session-decisions-cite-checked-evidence.md) - Read if: you change structured decisions, evidence checks, synthesis merges, decision links, or their portable-record boundary.
 - [Local search is derived private state outside session revisions](local-search-index.md) - Read if: you change search indexing, prompt retention, ranking, coverage, or search readiness.
 - [Synthesis is opt-in and reads only bounded derived facts](synthesis-opt-in-bounded-facts.md) - Read if: you change synthesis defaults, settings, prompt construction, input budgets, or synthesis accounting.
