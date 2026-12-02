@@ -164,8 +164,13 @@ func TestStartAndFinalFlushUploadThroughTheSandboxRoutes(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &started); err != nil || started.RunID != testRunID || started.Agent != "codex" || started.Home != runHome || started.Streaming {
 		t.Fatalf("start output %s err=%v", stdout.String(), err)
 	}
-	if info, err := os.Stat(filepath.Join(stateDir, "run.json")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("state file mode %v err=%v", info, err)
+	info, err := os.Stat(filepath.Join(stateDir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows has no Unix permission bits; elsewhere only the owner may read it.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("state file mode %v", info.Mode().Perm())
 	}
 
 	stdout.Reset()
@@ -224,15 +229,18 @@ func TestStartRequiresHTTPSAndAWellFormedCode(t *testing.T) {
 }
 
 func TestStoreHome(t *testing.T) {
-	t.Setenv("CODEX_HOME", "/workspace/.codex")
-	t.Setenv("CLAUDE_CONFIG_DIR", "/srv/claude-config")
-	if home, warning := storeHome("codex", ""); home != "/workspace" || warning != "" {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	t.Setenv("CODEX_HOME", filepath.Join(workspace, ".codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "claude-config"))
+	if home, warning := storeHome("codex", ""); home != workspace || warning != "" {
 		t.Errorf("codex home=%q warning=%q", home, warning)
 	}
 	if home, warning := storeHome("claude", ""); home != "" || !strings.Contains(warning, "--home") {
 		t.Errorf("claude home=%q warning=%q", home, warning)
 	}
-	if home, _ := storeHome("codex", "/data"); home != "/data" {
+	explicit := filepath.Join(root, "data")
+	if home, _ := storeHome("codex", explicit); home != explicit {
 		t.Errorf("explicit home=%q", home)
 	}
 	if home, warning := storeHome("grok", ""); home != "" || warning != "" {
