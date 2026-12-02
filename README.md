@@ -36,7 +36,7 @@ and decisions. Search runs locally without a model or API key.
 - **Pick up where you left off.** Resume the original session, start fresh with a
   handoff, or send the work to another installed agent.
 
-**Supported agents:** Claude Code, Codex / ChatGPT, Cursor, OpenCode, Pi, and Grok Build.
+**Supported agents:** Claude Code, Codex / ChatGPT, Cursor, OpenCode, Pi, Grok Build, and Antigravity CLI (`agy`, collection and sync only).
 
 **Early preview:** macOS, Linux (amd64 and arm64), and Windows 11 amd64. Agent capabilities vary by platform. See the [support table](docs/install.md#supported-agents-and-platforms) for desktop, CLI, and SSH support, including resume limitations.
 
