@@ -14,16 +14,17 @@ Choose Hub setup for a connected device, or install coSlash Local without a Hub 
 
 **Early preview · macOS, Linux (amd64, arm64) and Windows 11 amd64**
 
-| Agent | Supported OS | Local sessions | Linux over SSH | Resume |
-| --- | --- | --- | --- | --- |
-| Claude Code | macOS, Windows | Desktop App, CLI | Yes | Yes |
-| Codex / ChatGPT | macOS, Windows | Desktop App, CLI | Yes | Yes |
-| Cursor | macOS, Windows | Desktop App, CLI | No | CLI only. **Open Cursor** reopens the folder of a Desktop App chat. |
-| OpenCode | macOS, Windows | Desktop App, CLI | No | Yes |
-| Pi | macOS, Windows | CLI | No | Yes |
-| Grok Build | macOS, Windows | CLI | No | Yes |
+| Agent | Collect and sync to Hub | Launch, resume and synthesis | Local sessions | Linux over SSH | Resume |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | macOS, Windows, Linux | macOS, Windows | Desktop App, CLI | Yes | Yes |
+| Codex / ChatGPT | macOS, Windows, Linux | macOS, Windows | Desktop App, CLI | Yes | Yes |
+| Cursor | macOS, Windows, Linux | macOS, Windows | Desktop App, CLI | No | CLI only. **Open Cursor** reopens the folder of a Desktop App chat. |
+| OpenCode | macOS, Windows, Linux | macOS, Windows | Desktop App, CLI | No | Yes |
+| Pi | macOS, Windows, Linux | macOS, Windows | CLI | No | Yes |
+| Grok Build | macOS, Windows, Linux | macOS, Windows | CLI | No | Yes |
+| Antigravity CLI (`agy`) | macOS, Windows, Linux | None | CLI | No | No. Sessions are read-only; **Copy handoff** works. |
 
-On Linux (amd64, arm64), Local collects these agents' local sessions and syncs them to Hub. Pi and Grok Build synthesis, resume, and handoff stay on macOS and Windows; see [Linux](#linux).
+On Linux (amd64, arm64), Local collects every agent's local sessions and syncs them to Hub. Pi and Grok Build synthesis, resume, and handoff stay on macOS and Windows; see [Linux](#linux). coSlash reads only Antigravity CLI sessions from `~/.gemini/antigravity-cli`, not the Antigravity app or IDE, and never launches or resumes `agy`; see [Antigravity](vendors/agy.md).
 
 Linux `coslash send` supports unattended Claude Code and Codex tasks; see the
 [command reference](agents.md#command-reference). Interactive terminal opens remain unavailable.

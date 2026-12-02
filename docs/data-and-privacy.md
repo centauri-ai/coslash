@@ -20,6 +20,12 @@ coSlash reads, but does not modify:
 - Local Pi schema-3 transcripts under `~/.pi/agent/sessions`, configured session roots, and exact paths retained by the managed runtime integration. Pi remote collection is unsupported.
 - Local Grok Build transcripts and session metadata under `GROK_HOME/sessions`
   (default `~/.grok/sessions`). Grok remote collection is unsupported.
+- Local Antigravity CLI (`agy`) sessions under `~/.gemini/antigravity-cli`:
+  the `conversation_summaries.db` index (opened read-only),
+  `brain/<id>/.system_generated/logs/transcript_full.jsonl` transcripts, and
+  `presence/<id>.lock` metadata for liveness. Per-conversation
+  `conversations/<id>.db` files are never opened. `agy` remote collection is
+  unsupported.
 - Recorded working directories and Git metadata used for branch and change summaries.
 - Local process information used to identify live sessions.
 

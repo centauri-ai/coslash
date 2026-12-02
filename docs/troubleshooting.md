@@ -66,6 +66,12 @@ Pi synthesis uses your configured provider/model by default. Pin a provider-qual
 
 Pi provider failures recorded in the selected session branch appear as an Error badge in the inspector. Hover or focus the badge to read the diagnostic, then refresh credentials or change the model in Pi and retry. A successful assistant response clears the badge. Failures before Pi creates a transcript remain visible in the Pi terminal.
 
+## Antigravity sessions
+
+coSlash reads local Antigravity CLI (`agy`) sessions on macOS, Windows, and Linux from `~/.gemini/antigravity-cli` and syncs them to Hub. Antigravity app and IDE conversations, remote `agy` sessions, and launching, resuming, reviewing, or synthesizing with `agy` are not supported.
+
+Run `coslash doctor` and inspect the Antigravity source check. A conversation without `brain/<id>/.system_generated/logs/transcript_full.jsonl` is skipped and counted there. If the check reports `unsupported agy store; update agy or coSlash`, the session index changed shape; update both. On Linux, a session shows as live while `agy` holds its presence lock; elsewhere, while its transcript changed recently.
+
 ## Grok sessions
 
 coSlash reads local Grok Build sessions on every platform. Grok synthesis, reviews, and handoffs into Grok work only on macOS and Windows. Remote Grok sessions are not supported.

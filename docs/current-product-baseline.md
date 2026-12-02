@@ -256,8 +256,9 @@ session; Hub never receives SSH credentials. Local stores the Hub device
 credential in `$COSLASH_HOME/hub-credentials/<hub host>` (mode `0600`) and
 keeps running after logout through a systemd user service when the account
 lingers, otherwise through a detached process and a `crontab` `@reboot` entry.
-Claude Code, Codex, Cursor, OpenCode, Grok Build, and Pi sessions are
-collected from their XDG locations. Pi and Grok Build synthesis, reviews, and
+Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, and Antigravity CLI
+(`agy`) sessions are collected from their XDG locations (`agy` from
+`~/.gemini/antigravity-cli`). Pi and Grok Build synthesis, reviews, and
 launch actions remain unavailable on Linux. See
 `docs/decisions/linux-local-runtime.md`.
 
