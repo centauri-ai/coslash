@@ -71,6 +71,8 @@ type Session struct {
 	SynthesisRevision   int64                  `json:"-"`
 	ActivityFallback    bool                   `json:"-"`
 	LocalSSHMirror      bool                   `json:"-"`
+	BrowserUse          bool                   `json:"-"`
+	AgentWorker         bool                   `json:"-"`
 	DetailRevision      string                 `json:"-"`
 	Entrypoint          *string                `json:"entrypoint"`
 	ReviewPending       bool                   `json:"reviewPending,omitempty"`

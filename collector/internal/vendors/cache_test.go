@@ -16,7 +16,7 @@ func TestParsedSessionEnvelopeRoundTripsHiddenFields(t *testing.T) {
 	edit := session.FileEditWithIdentifiedChanges("a.go", 2, 1, 1, false, []string{"c1"}, []session.FileChange{{ID: "c1", Kind: "diff", Text: "-a\n+b", Operation: "Patch", Additions: 1, Deletions: 1}})
 	parsed := &ParsedSession{
 		Session: &session.Session{
-			Agent: AgentClaude, ID: "root", Name: &name, Status: &status, ParentSessionID: "parent",
+			BrowserUse: true, Agent: AgentClaude, ID: "root", Name: &name, Status: &status, ParentSessionID: "parent",
 			StartedAt: 100, LastActivityTime: 900, ActivityFallback: true,
 			CommitLog: []session.CommitObservation{{Hash: "abc", Subject: "fix", Amend: true}},
 			Tokens:    map[string]session.ModelTokens{"m": {InputTokens: 1}},
@@ -50,7 +50,7 @@ func TestParsedSessionEnvelopeRoundTripsHiddenFields(t *testing.T) {
 	if !reflect.DeepEqual(got.Session.FileEdits[0].Changes(), parsed.Session.FileEdits[0].Changes()) {
 		t.Fatalf("file changes = %#v", got.Session.FileEdits[0].Changes())
 	}
-	if got.Session.StartedAt != 100 || got.Session.ParentSessionID != "parent" || !got.Session.ActivityFallback ||
+	if !got.Session.BrowserUse || got.Session.StartedAt != 100 || got.Session.ParentSessionID != "parent" || !got.Session.ActivityFallback ||
 		got.Session.CompactionSeed != "seed" || got.Session.Digest[0].SpawnKey != "tool-1" ||
 		!reflect.DeepEqual(got.Session.CommitLog, parsed.Session.CommitLog) || !reflect.DeepEqual(got.Session.CommitSHAs, parsed.Session.CommitSHAs) {
 		t.Fatalf("hidden fields lost: %+v", got.Session)

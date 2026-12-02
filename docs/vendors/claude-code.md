@@ -74,3 +74,11 @@ Code: `collector/internal/vendors/claude/`. This package reads Claude Code CLI, 
 - It is not known if a launched Claude uses an inherited `CLAUDE_CODE_SESSION_ID` for its own tools.
 - It is not known why Claude Code leaves idle live session files with a live pid, which is the case the 1-hour TTL handles.
 - The compaction seed keeps only sections 1, 7, 8, and 9 of the compact summary (`seed.go`). The source of that numbering is not recorded.
+
+## Agent-launched root workers
+
+Claude Desktop worker transcript rows can carry both `isSidechain: true` and a nonempty top-level `agentId` (vendor version unknown; supplied transcript analysis, 2026-12-01). Local marks these as `AgentWorker` only when both occur on the same row. The flag survives the Claude parse cache and cloning, remains outside portable records and revisions, and lets the on-device archetype exclude workers without hiding ordinary session cards (`TestWorkerRequiresSidechainAndAgentID`). `ParserVersion` is `claude-10`.
+
+## Local browser analytics
+
+Recognized MCP browser operations contribute a local `BrowserUse` marker; prompts, quoted examples, comments, web searches, and tool discovery do not. The marker is cached separately from API JSON and excluded from portable revisions. Native call fixtures use vendor version unknown, 2026-12-01; see the browser tests beside the parser. Browser operations are observed attempts, not proof that a check succeeded.

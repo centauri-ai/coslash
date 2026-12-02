@@ -10,7 +10,7 @@ import (
 
 // ParserVersion identifies this exporter's parse output. Bumping it
 // invalidates only Claude Code entries in the local parse cache.
-const ParserVersion = "claude-9"
+const ParserVersion = "claude-11"
 
 type cachedUsage struct {
 	Model string       `json:"model"`
@@ -18,10 +18,11 @@ type cachedUsage struct {
 }
 
 type cachedExtra struct {
-	ForkUsage  map[string]cachedUsage `json:"forkUsage,omitempty"`
-	RowUUIDs   []string               `json:"rowUuids,omitempty"`
-	RowCount   int                    `json:"rowCount,omitempty"`
-	Background bool                   `json:"background,omitempty"`
+	AgentWorker bool                   `json:"agentWorker,omitempty"`
+	ForkUsage   map[string]cachedUsage `json:"forkUsage,omitempty"`
+	RowUUIDs    []string               `json:"rowUuids,omitempty"`
+	RowCount    int                    `json:"rowCount,omitempty"`
+	Background  bool                   `json:"background,omitempty"`
 }
 
 // parseSourceCached parses through the local parse cache. The
@@ -69,7 +70,7 @@ func transcriptFingerprint(source vendors.ReadSource, path string) (string, erro
 }
 
 func encodeCached(parsed *parsedSession) (json.RawMessage, error) {
-	extra := cachedExtra{RowCount: parsed.rowCount, Background: parsed.background}
+	extra := cachedExtra{RowCount: parsed.rowCount, Background: parsed.background, AgentWorker: parsed.transcript.Session.AgentWorker}
 	if len(parsed.forkUsage) > 0 {
 		extra.ForkUsage = make(map[string]cachedUsage, len(parsed.forkUsage))
 		for id, usage := range parsed.forkUsage {
@@ -88,6 +89,7 @@ func decodeCached(payload json.RawMessage) (*parsedSession, error) {
 	if err != nil || transcript == nil {
 		return nil, err
 	}
+	transcript.Session.AgentWorker = extra.AgentWorker
 	parsed := &parsedSession{
 		transcript: transcript, rowCount: extra.RowCount, background: extra.Background,
 		forkUsage: map[string]messageUsage{}, rowUUIDs: make(map[string]struct{}, len(extra.RowUUIDs)),
