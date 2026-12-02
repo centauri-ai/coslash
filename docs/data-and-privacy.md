@@ -4,6 +4,8 @@ coSlash runs locally, but agent transcripts can contain prompts, source code, co
 
 ## Local access
 
+Local computes session archetypes and usage patterns on the device from existing parsed data; the archetype makes no model calls or uploads and returns only aggregates and lengths.
+
 coSlash reads, but does not modify:
 
 - Claude Code, Codex, and OpenCode transcripts and their local session metadata.
