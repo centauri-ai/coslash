@@ -14,6 +14,7 @@ Package and directory level only. Each line names what the unit owns.
 
 ### Collector internal packages (`collector/internal`)
 
+- `archetype` - pure on-device usage profiles and AMBTI scoring. `classes.go` owns the shell-command classification table; MCP browser tools remain outside this signal.
 - `agentexec` - child-process environment for launched agents, including removal of parent session markers and Windows shims.
 - `atomicfile` - file replacement that a reader or a crash sees as either the old or the complete new content.
 - `backgroundexec` - child processes without a console window when Local runs detached on Windows.

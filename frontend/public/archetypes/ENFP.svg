@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 235" role="img" aria-label="Campaigner: An idea kite, an explorer pack, and a fresh spark.">
+<ellipse cx="120" cy="212" rx="65" ry="7" fill="#20674c" opacity=".10"/>
+<g class="character" style="color:#20674c">
+<path d="M47 91Q113 17 197 90" fill="none" stroke="#b4dfc5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M164 151Q210 154 193 94" fill="none" stroke="#20674c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M193 34 219 65 193 96 174 63Z" fill="#b4dfc5" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M193 34V96M174 63 219 65" fill="none" stroke="#33a474" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M193 103 184 111 199 114" fill="none" stroke="#33a474" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="54" y="118" width="26" height="59" rx="10" fill="#20674c" stroke="none" stroke-width="2"/>
+<g transform="translate(43 86) scale(0.6)">
+<rect x="-17" y="-15" width="34" height="28" rx="10" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="-11" y="-7" width="22" height="12" rx="5" fill="#20674c" stroke="none" stroke-width="2"/>
+<circle cx="-4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<circle cx="4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<path d="M0 -16 3 -23" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g transform="translate(204 171) scale(0.6)">
+<rect x="-17" y="-15" width="34" height="28" rx="10" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="-11" y="-7" width="22" height="12" rx="5" fill="#20674c" stroke="none" stroke-width="2"/>
+<circle cx="-4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<circle cx="4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<path d="M0 -16 3 -23" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M92 181 88 204H76M135 181 145 204H157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M75 131Q48 134 61 156M151 131Q177 132 172 157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M85 85Q117 65 146 86Q166 101 162 136L156 170Q152 192 125 192H94Q69 188 67 166L70 116Q71 95 85 85Z" fill="#33a474" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M76 153Q102 174 158 154L155 174Q147 189 128 189H94Q77 185 72 170Z" fill="#20674c" stroke="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M83 93Q95 84 107 84" fill="none" stroke="#b4dfc5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="100" width="75" height="42" rx="17" fill="#20674c" stroke="none" stroke-width="2"/>
+<path d="M88 117Q95 108 102 117M124 117Q131 108 138 117" fill="none" stroke="#fff8e7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M108 128Q114 136 121 128" fill="none" stroke="#fff8e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="84" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<circle cx="148" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<path d="M109 174 120 153" fill="none" stroke="#fff8e7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M117 75 124 54" fill="none" stroke="#20674c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="121" y="40" width="8" height="19" rx="4" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<path d="M73 88H160" fill="none" stroke="#20674c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="83" y="76" width="28" height="23" rx="7" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="119" y="76" width="28" height="23" rx="7" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<path d="M91 81 88 89M128 81 125 89" fill="none" stroke="#fff8e7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(173 143) scale(0.65)">
+<path d="M0 -10 3 -3 10 0 3 3 0 10 -3 3 -10 0 -3 -3Z" fill="#b4dfc5" stroke="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</g>
+</svg>

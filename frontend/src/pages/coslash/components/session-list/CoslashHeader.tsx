@@ -17,6 +17,8 @@ export function CoslashHeader({
   onRetry,
   retrying,
   actions,
+  leading,
+  showMachineBanner = true,
 }: {
   machines: MachineFact[];
   diagnostics: ReactNode;
@@ -27,6 +29,8 @@ export function CoslashHeader({
   onRetry: () => void;
   retrying: boolean;
   actions?: ReactNode;
+  leading?: ReactNode;
+  showMachineBanner?: boolean;
 }) {
   const problems = machines.filter(needsBanner);
   return (
@@ -37,6 +41,7 @@ export function CoslashHeader({
             <img src="/brand/coslash-logo.svg" alt="" className="w-[104px] dark:hidden" />
             <img src="/brand/coslash-logo-reverse.svg" alt="" className="hidden w-[104px] dark:block" />
           </span>
+          {leading}
           <span className="text-meta text-coslash-muted max-sidebar:hidden truncate">
             Run more agents. Lose less context.
           </span>
@@ -82,7 +87,7 @@ export function CoslashHeader({
           </div>
         </div>
       </div>
-      {problems.length > 0 && (
+      {showMachineBanner && problems.length > 0 && (
         <div className={styles.banner} role="alert">
           <AlertTriangle />
           <span>

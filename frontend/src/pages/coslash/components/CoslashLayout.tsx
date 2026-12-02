@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { AmbtiButton } from '@/pages/coslash/components/AmbtiButton';
+import { ArchetypeView } from '@/pages/coslash/components/ArchetypeView';
 import { InsightsView } from '@/pages/coslash/components/InsightsView';
 import { LoadingSpinner } from '@/pages/coslash/components/LoadingSpinner';
 import { SearchDecisions } from '@/pages/coslash/components/SearchDecisions';
@@ -173,9 +175,10 @@ export function CoslashLayout({
   onReviewStarted: () => void;
 }) {
   const [preferences, setPreferences] = useState(loadSessionViewPreferences);
+  const [archetypeOpen, setArchetypeOpen] = useState(false);
   const queryParts = useMemo(() => searchParts(preferences.query), [preferences.query]);
   const searchActive = queryParts.content !== '';
-  const search = useRankedSearch(preferences.query);
+  const search = useRankedSearch(preferences.query, sessions.length);
   const ranked = searchActive && search.results != null;
   const searchHits = useMemo(
     () => new Map((search.results?.sessions ?? []).map((hit) => [searchHitKey(hit), hit])),
@@ -205,6 +208,11 @@ export function CoslashLayout({
     setPreferences((current) => ({ ...current, ...patch }));
   };
   const changeView = (view: SessionView) => {
+    setArchetypeOpen(view === 'archetype');
+    if (view === 'archetype') {
+      onViewChange(view);
+      return;
+    }
     patchPreferences({ view });
     onViewChange(view);
   };
@@ -417,10 +425,20 @@ export function CoslashLayout({
           themeDisabled={themeDisabled}
           onRetry={onRetry}
           retrying={retrying}
+          showMachineBanner={!archetypeOpen}
           actions={headerActions}
+          leading={
+            <AmbtiButton
+              pressed={archetypeOpen}
+              parsedSessions={Math.max(sessions.length, search.parsedCount ?? 0)}
+              onClick={() => changeView(archetypeOpen ? preferences.view : 'archetype')}
+            />
+          }
         />
-        {banner}
-        {preferences.view === 'insights' ? (
+        {!archetypeOpen && banner}
+        {archetypeOpen ? (
+          <ArchetypeView onBack={() => changeView(preferences.view)} onSettings={onSettings} />
+        ) : preferences.view === 'insights' ? (
           <div className={cn(styles.main, { 'overflow-y-auto': showOnboarding })}>
             <div className="flex justify-end pb-4">
               <ViewSwitch view={preferences.view} onChange={changeView} />

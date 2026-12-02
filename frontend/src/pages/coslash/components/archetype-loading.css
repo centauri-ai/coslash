@@ -1,0 +1,73 @@
+.archetype-runner {
+  animation: archetype-run-across 3.2s ease-in-out infinite alternate;
+}
+.archetype-runner > svg {
+  animation: archetype-run-face 6.4s steps(1, end) infinite;
+  animation-delay: inherit;
+}
+.archetype-runner-body {
+  animation: archetype-run-bob 0.3s ease-in-out infinite;
+}
+.archetype-runner-leg-a,
+.archetype-runner-leg-b {
+  transform-origin: 22px 51px;
+  animation: archetype-run-step 0.3s ease-in-out infinite alternate;
+}
+.archetype-runner-leg-b {
+  animation-delay: -0.3s;
+}
+.archetype-runner-paused,
+.archetype-runner-paused > svg,
+.archetype-runner-paused * {
+  animation-play-state: paused;
+}
+.archetype-runner-paused {
+  animation: none;
+  opacity: 1;
+  transform: translateX(calc(50% - 1rem));
+}
+@keyframes archetype-run-across {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(100% - 2rem));
+  }
+}
+@keyframes archetype-run-face {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(-1);
+  }
+}
+@keyframes archetype-run-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes archetype-run-step {
+  from {
+    transform: rotate(-18deg);
+  }
+  to {
+    transform: rotate(18deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .archetype-runner,
+  .archetype-runner > svg,
+  .archetype-runner * {
+    animation: none;
+  }
+  .archetype-runner {
+    opacity: 1;
+    transform: translateX(calc(50% - 1rem));
+  }
+}

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 235" role="img" aria-label="Protagonist: A guiding flag and a companion bot.">
+<ellipse cx="120" cy="212" rx="65" ry="7" fill="#20674c" opacity=".10"/>
+<g class="character" style="color:#20674c">
+<path d="M47 91Q113 17 197 90" fill="none" stroke="#b4dfc5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M179 65V188" fill="none" stroke="#20674c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M181 65Q202 53 220 67L212 99Q194 88 181 100Z" fill="#b4dfc5" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M190 79 196 85 208 73" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(47 172) scale(0.67)">
+<rect x="-17" y="-15" width="34" height="28" rx="10" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="-11" y="-7" width="22" height="12" rx="5" fill="#20674c" stroke="none" stroke-width="2"/>
+<circle cx="-4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<circle cx="4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<path d="M0 -16 3 -23" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g transform="translate(50 76) scale(0.6)">
+<rect x="-17" y="-15" width="34" height="28" rx="10" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="-11" y="-7" width="22" height="12" rx="5" fill="#20674c" stroke="none" stroke-width="2"/>
+<circle cx="-4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<circle cx="4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<path d="M0 -16 3 -23" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g transform="translate(204 173) scale(0.55)">
+<rect x="-17" y="-15" width="34" height="28" rx="10" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<rect x="-11" y="-7" width="22" height="12" rx="5" fill="#20674c" stroke="none" stroke-width="2"/>
+<circle cx="-4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<circle cx="4" cy="-1" r="2" fill="#fff8df" stroke="none" stroke-width="2"/>
+<path d="M0 -16 3 -23" fill="none" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M92 181 88 204H76M135 181 145 204H157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M75 131Q48 134 61 156M151 131Q177 132 172 157" fill="none" stroke="#20674c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M85 85Q117 65 146 86Q166 101 162 136L156 170Q152 192 125 192H94Q69 188 67 166L70 116Q71 95 85 85Z" fill="#33a474" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M76 153Q102 174 158 154L155 174Q147 189 128 189H94Q77 185 72 170Z" fill="#20674c" stroke="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M83 93Q95 84 107 84" fill="none" stroke="#b4dfc5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="100" width="75" height="42" rx="17" fill="#20674c" stroke="none" stroke-width="2"/>
+<path d="M88 117Q95 108 102 117M124 117Q131 108 138 117" fill="none" stroke="#fff8e7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M108 128Q114 136 121 128" fill="none" stroke="#fff8e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="84" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<circle cx="148" cy="132" r="3" fill="#33a474" stroke="none" stroke-width="2"/>
+<path d="M109 174 120 153" fill="none" stroke="#fff8e7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M117 75 124 54" fill="none" stroke="#20674c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="121" y="40" width="8" height="19" rx="4" fill="#b4dfc5" stroke="#20674c" stroke-width="2"/>
+<path d="M76 145Q109 159 151 143L153 156Q112 174 75 157Z" fill="#b4dfc5" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M84 159 68 185 90 180 102 161Z" fill="#b4dfc5" stroke="#20674c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

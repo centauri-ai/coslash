@@ -98,3 +98,58 @@ describe('ranked search', () => {
     expect(current.results).toEqual(results);
   });
 });
+
+it('exposes all-history parsed counts and polls until five are indexed without a query', async () => {
+  vi.useFakeTimers();
+  fetch
+    .mockResolvedValueOnce(response({ state: 'ready', indexed: 4 }))
+    .mockResolvedValueOnce(response({ state: 'ready', indexed: 5 }));
+  await render('');
+  await tick(0);
+  expect(current.parsedCount).toBe(4);
+  await tick(5000);
+  expect(current.parsedCount).toBe(5);
+  const calls = fetch.mock.calls.length;
+  await tick(15000);
+  expect(fetch).toHaveBeenCalledTimes(calls);
+  expect(fetch.mock.calls.every(([path]) => path === '/api/search/status')).toBe(true);
+});
+it('recovers the parsed count after a failed status read', async () => {
+  vi.useFakeTimers();
+  fetch
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(response({ state: 'ready', indexed: 8 }));
+  await render('');
+  await tick(0);
+  expect(current.parsedCount).toBeNull();
+  await tick(5000);
+  expect(current.parsedCount).toBe(8);
+});
+
+it('does not let an obsolete status read replace the parsed count', async () => {
+  vi.useFakeTimers();
+  let resolve!: (value: Response) => void;
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise<Response>((done) => {
+        resolve = done;
+      }),
+  );
+  await render('old');
+  await tick(250);
+  fetch
+    .mockResolvedValueOnce(response({ state: 'ready', indexed: 7 }))
+    .mockResolvedValueOnce(response(results));
+  await render('new');
+  await tick(250);
+  await act(async () => resolve(response({ state: 'ready', indexed: 1 })));
+  expect(current.parsedCount).toBe(7);
+});
+
+it('counts parsed sessions even when some have not been indexed', async () => {
+  vi.useFakeTimers();
+  fetch.mockResolvedValueOnce(response({ state: 'ready', indexed: 3, total: 8 }));
+  await render('');
+  await tick(0);
+  expect(current.parsedCount).toBe(8);
+});
