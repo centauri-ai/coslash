@@ -462,7 +462,7 @@ func TestGrokIncompleteAccountingDiscoveryAndMetadata(t *testing.T) {
 							t.Fatalf("%s known model facts changed: %+v", id, used)
 						}
 					}
-					meta := sessionMetadata(value, "synthetic-l5")
+					meta := SessionMetadata(value, "synthetic-l5")
 					if meta.Tokens != tokens || wantCost == nil && meta.CostMicroUSD != 0 || wantCost != nil && meta.CostMicroUSD != int64(*wantCost*1000000) {
 						t.Fatalf("%s listing metadata tokens=%d cost=%d", id, meta.Tokens, meta.CostMicroUSD)
 					}
@@ -515,12 +515,12 @@ func TestGrokIncompleteAccountingDiscoveryAndMetadata(t *testing.T) {
 func TestGrokMetadataHonorsAccountingUnavailable(t *testing.T) {
 	cost := 1.0
 	value := &session.Session{Agent: "grok", Tokens: map[string]session.ModelTokens{"gpt-5": {InputTokens: 12, OutputTokens: 3}}, TokensUnavailable: true, CostUnavailable: true, Cost: &cost}
-	meta := sessionMetadata(value, "synthetic-l5")
+	meta := SessionMetadata(value, "synthetic-l5")
 	if meta.Tokens != 0 || meta.CostMicroUSD != 0 {
 		t.Fatalf("stale unavailable totals listed: %+v", meta)
 	}
 	value.CostUnavailable = false
-	meta = sessionMetadata(value, "synthetic-l5")
+	meta = SessionMetadata(value, "synthetic-l5")
 	if meta.Tokens != 0 || meta.CostMicroUSD != 1000000 {
 		t.Fatalf("independent source cost lost: %+v", meta)
 	}

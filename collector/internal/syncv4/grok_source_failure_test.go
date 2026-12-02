@@ -247,14 +247,14 @@ func TestGrokMetadataCheckedCounters(t *testing.T) {
 				} else {
 					item.UnattributedTokens = &tc.tokens
 				}
-				if got := sessionMetadata(item, "install").Tokens; got != tc.want {
+				if got := SessionMetadata(item, "install").Tokens; got != tc.want {
 					t.Fatalf("tokens=%d want %d", got, tc.want)
 				}
 			})
 		}
 	}
 	item := &session.Session{Agent: "grok", ID: "models", Tokens: map[string]session.ModelTokens{"first": {InputTokens: math.MaxInt64}, "second": {OutputTokens: math.MaxInt64, CacheReadInputTokens: 3}}}
-	if got := sessionMetadata(item, "install").Tokens; got != 0 {
+	if got := SessionMetadata(item, "install").Tokens; got != 0 {
 		t.Fatalf("accumulated models wrapped to %d", got)
 	}
 }

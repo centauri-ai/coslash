@@ -10,6 +10,7 @@ Package and directory level only. Each line names what the unit owns.
 
 - `coslash` - the local binary: HTTP server, API routes, CLI subcommands (`sessions`, `send`, `review`, `doctor`, and more), startup, token, and runtime discovery.
 - `coslash-helper` - the Linux SSH collection helper entry point. It is embedded in release builds.
+- `coslash-sandbox` - the [sandbox collector](sandbox.md). It uploads a short-lived sandbox's sessions to Hub with a run credential, or exports them for a launcher, and reuses Local capture and v4 packaging.
 - `synthetic-home` - a test tool that generates a synthetic agent home for integration and scale runs. It is never part of a release build.
 
 ### Collector internal packages (`collector/internal`)

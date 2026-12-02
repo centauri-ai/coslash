@@ -29,6 +29,9 @@ type Client struct {
 	CollectorVersion string
 	InstallChannel   string
 	LoadFullSession  FullSessionLoader
+	// UploadsPath overrides the v4 upload collection. SandboxUploadsPath also
+	// switches v4 requests to the Bearer scheme.
+	UploadsPath string
 
 	pairingMu sync.Mutex
 	pairings  map[string]pairingSecret

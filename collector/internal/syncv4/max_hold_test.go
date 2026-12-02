@@ -203,7 +203,7 @@ func TestFrozenRealPreparationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, artifact := range curatedArtifacts(prepared) {
+	for _, artifact := range CuratedArtifacts(prepared) {
 		body, err := readChunk(reader, artifact.LogicalName, 0, artifact.ByteLength)
 		if err != nil {
 			t.Fatal(err)

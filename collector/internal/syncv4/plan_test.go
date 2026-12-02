@@ -1795,7 +1795,7 @@ func TestListingIsolatesAnItemTheHubRejects(t *testing.T) {
 
 func TestSessionMetadataClampsNegativeTokens(t *testing.T) {
 	item := &session.Session{ID: "s1", Agent: "opencode", Tokens: map[string]session.ModelTokens{"claude-sonnet-4-5": {InputTokens: -4096, OutputTokens: 180}}}
-	if meta := sessionMetadata(item, "30000000-0000-4000-8000-000000000305"); meta.Tokens != 0 {
+	if meta := SessionMetadata(item, "30000000-0000-4000-8000-000000000305"); meta.Tokens != 0 {
 		t.Fatalf("tokens = %d, want 0", meta.Tokens)
 	}
 }
@@ -2027,7 +2027,7 @@ func TestScaleChunkUploadRunsFourInParallel(t *testing.T) {
 	}
 	hub := &parallelHub{planHub: &planHub{}, gate: make(chan struct{})}
 	runner := &Runner{Backup: manager, Hub: hub, scaleEnabled: true, chunkWorkers: 4}
-	curated := curatedArtifacts(prepared)
+	curated := CuratedArtifacts(prepared)
 	body := make([]byte, 1)
 	if n, err := reader.Read(curated[0].LogicalName, 0, body); err != nil || n != len(body) {
 		t.Fatalf("read synthetic record byte: %d, %v", n, err)

@@ -311,6 +311,27 @@ func (c *Client) V4Binding(ctx context.Context) (string, error) {
 
 func (p V4Problem) Error() string { return "Hub v4: " + p.Code }
 
+// SandboxUploadsPath is the upload collection for a sandbox run credential.
+const SandboxUploadsPath = "/v4/sandbox-runs/self/uploads"
+
+// uploadsPath is the v4 upload collection. A sandbox run sets UploadsPath to
+// SandboxUploadsPath; every other client uses the device routes.
+func (c *Client) uploadsPath() string {
+	if c.UploadsPath != "" {
+		return c.UploadsPath
+	}
+	return "/v4/uploads"
+}
+
+// uploadAuthorization is the Authorization value for v4 requests. A sandbox
+// run credential is a bearer token; a device credential uses the Device scheme.
+func (c *Client) uploadAuthorization(credential string) string {
+	if c.UploadsPath == SandboxUploadsPath {
+		return "Bearer " + credential
+	}
+	return "Device " + credential
+}
+
 func (c *Client) v4Request(ctx context.Context, method, path string, body any, result any) error {
 	if !c.configured() {
 		return ErrNotPaired
@@ -331,7 +352,7 @@ func (c *Client) v4Request(ctx context.Context, method, path string, body any, r
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Device "+credential)
+	req.Header.Set("Authorization", c.uploadAuthorization(credential))
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -587,23 +608,23 @@ func compareNumericIdentifier(left, right string) int {
 
 func (c *Client) V4Create(ctx context.Context, input V4Create) (V4Status, error) {
 	var result V4Status
-	err := c.v4Request(ctx, http.MethodPost, "/v4/uploads", input, &result)
+	err := c.v4Request(ctx, http.MethodPost, c.uploadsPath(), input, &result)
 	return result, err
 }
 
 func (c *Client) V4Status(ctx context.Context, uploadID string) (V4Status, error) {
 	var result V4Status
-	err := c.v4Request(ctx, http.MethodGet, "/v4/uploads/"+url.PathEscape(uploadID), nil, &result)
+	err := c.v4Request(ctx, http.MethodGet, c.uploadsPath()+"/"+url.PathEscape(uploadID), nil, &result)
 	return result, err
 }
 
 func (c *Client) V4Abort(ctx context.Context, uploadID string) error {
-	return c.v4Request(ctx, http.MethodDelete, "/v4/uploads/"+url.PathEscape(uploadID), nil, nil)
+	return c.v4Request(ctx, http.MethodDelete, c.uploadsPath()+"/"+url.PathEscape(uploadID), nil, nil)
 }
 
 func (c *Client) V4Finalize(ctx context.Context, uploadID string) (V4Status, error) {
 	var result V4Status
-	err := c.v4Request(ctx, http.MethodPost, "/v4/uploads/"+url.PathEscape(uploadID)+"/finalize", struct{}{}, &result)
+	err := c.v4Request(ctx, http.MethodPost, c.uploadsPath()+"/"+url.PathEscape(uploadID)+"/finalize", struct{}{}, &result)
 	return result, err
 }
 
@@ -633,7 +654,7 @@ func (c *Client) V4PutChunk(ctx context.Context, uploadID string, missing V4Miss
 			Headers         map[string]string `json:"headers"`
 		} `json:"urls"`
 	}
-	signErr := c.v4Request(ctx, http.MethodPost, "/v4/uploads/"+url.PathEscape(uploadID)+"/chunks:sign", coords, &signed)
+	signErr := c.v4Request(ctx, http.MethodPost, c.uploadsPath()+"/"+url.PathEscape(uploadID)+"/chunks:sign", coords, &signed)
 	if signErr != nil {
 		var problem V4Problem
 		if !errors.As(signErr, &problem) || (problem.Code != "not_available" && problem.Code != "temporary_unavailable" && problem.Code != "http_501") {
@@ -699,14 +720,14 @@ func (c *Client) v4ProxyChunk(ctx context.Context, uploadID string, missing V4Mi
 		log.Printf("v4 upload: Hub proxy credential unavailable: %T", err)
 		return err
 	}
-	path := fmt.Sprintf("/v4/uploads/%s/chunks/%d/%d", url.PathEscape(uploadID), missing.ArtifactOrdinal, missing.ChunkOrdinal)
+	path := fmt.Sprintf("%s/%s/chunks/%d/%d", c.uploadsPath(), url.PathEscape(uploadID), missing.ArtifactOrdinal, missing.ChunkOrdinal)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint(path), body)
 	if err != nil {
 		return err
 	}
 	req.ContentLength = missing.Bytes
 	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("Authorization", "Device "+credential)
+	req.Header.Set("Authorization", c.uploadAuthorization(credential))
 	client := c.httpClient()
 	if c.HTTP == nil {
 		client.Timeout = 2 * time.Minute
@@ -752,6 +773,6 @@ func (c *Client) V4Confirm(ctx context.Context, uploadID string, missing ...V4Mi
 	for _, chunk := range missing {
 		coords.Coords = append(coords.Coords, coordinate{chunk.ArtifactOrdinal, chunk.ChunkOrdinal})
 	}
-	err := c.v4Request(ctx, http.MethodPost, "/v4/uploads/"+url.PathEscape(uploadID)+"/chunks:confirm", coords, &result)
+	err := c.v4Request(ctx, http.MethodPost, c.uploadsPath()+"/"+url.PathEscape(uploadID)+"/chunks:confirm", coords, &result)
 	return result, err
 }

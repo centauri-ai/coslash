@@ -93,7 +93,7 @@ func TestV4ManifestFiltersLargePreparedArtifactFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("built the wire manifest for %d artifacts in %s", len(wire.Artifacts), time.Since(started))
-	curated := curatedArtifacts(prepared)
+	curated := CuratedArtifacts(prepared)
 	if len(prepared.Manifest.Artifacts) != v4MaxArtifacts || len(wire.Artifacts) != len(curated) || len(wire.ContentSHA256) != 64 {
 		t.Fatalf("wire manifest has %d artifacts, content %q", len(wire.Artifacts), wire.ContentSHA256)
 	}
@@ -134,7 +134,7 @@ func TestV4ManifestFiltersLargePreparedArtifactFamilies(t *testing.T) {
 	manager, prepared = artifactLimitBundle(t, v4MaxArtifacts+1)
 	runner = &Runner{Backup: manager}
 	wire, err = runner.manifest(prepared)
-	if err != nil || len(wire.Artifacts) != len(curatedArtifacts(prepared)) {
+	if err != nil || len(wire.Artifacts) != len(CuratedArtifacts(prepared)) {
 		t.Fatalf("4,097 prepared source artifacts produced %d V4 records: %v", len(wire.Artifacts), err)
 	}
 

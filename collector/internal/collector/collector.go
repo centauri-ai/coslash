@@ -180,6 +180,21 @@ func List(ctx context.Context, since int64) ([]*session.Session, error) {
 	return sessions, nil
 }
 
+// ListAgent discovers root sessions for one installed vendor using the same
+// composition as Local's discovery, without opening other agents' stores.
+func ListAgent(ctx context.Context, agent string) ([]*session.Session, error) {
+	for _, source := range vendorSources {
+		if source.name == agent {
+			parsed, metadata, err := source.collect(ctx, 0)
+			if err != nil {
+				return nil, err
+			}
+			return FinalizeBatch(ctx, parsed, map[string]*vendors.SessionMetadata{agent: metadata})
+		}
+	}
+	return nil, errors.New("unsupported agent")
+}
+
 // FinalizeBatch composes already-parsed whole families into servable
 // root sessions with the same enrichment and environment probes as List.
 // Streamed discovery calls it once per batch.

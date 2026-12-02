@@ -385,7 +385,7 @@ func testV4HTTPResume(t *testing.T, manager *sessionbackupproducer.Manager, prep
 	}
 	installID := queue.InstallID()
 	entry := Entry{Key: localKey("local", source.Agent, source.ID), Selection: prepared.Selection,
-		Session: sessionMetadata(source, installID), Activity: source.LastActivityTime, BundleID: prepared.BundleID}
+		Session: SessionMetadata(source, installID), Activity: source.LastActivityTime, BundleID: prepared.BundleID}
 	if err := queue.Merge([]Entry{entry}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func testV4HTTPResume(t *testing.T, manager *sessionbackupproducer.Manager, prep
 			if created.Session.InstallID != installID || created.Session.LocalKeyHash != entry.Key || created.Session.Title != *source.Name || created.Session.Agent != source.Agent {
 				t.Errorf("metadata = %+v", created.Session)
 			}
-			curated := curatedArtifacts(prepared)
+			curated := CuratedArtifacts(prepared)
 			if len(created.Manifest.Artifacts) != len(curated) {
 				t.Errorf("V4 artifacts = %d, want %d curated records", len(created.Manifest.Artifacts), len(curated))
 			}

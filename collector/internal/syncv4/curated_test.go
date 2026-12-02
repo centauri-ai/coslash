@@ -47,7 +47,7 @@ func TestCuratedArtifactsSelectsOnlyParsedRecordsForSupportedAgents(t *testing.T
 				},
 			}}
 
-			got := curatedArtifacts(prepared)
+			got := CuratedArtifacts(prepared)
 			if len(got) != 2 || got[0].LogicalName != "root/record" || got[1].LogicalName != "child/record" {
 				t.Fatalf("curated artifacts = %#v", got)
 			}
@@ -83,7 +83,7 @@ func TestPrepareEntryRebuildsLegacyRawManifest(t *testing.T) {
 	if err := runner.prepareEntry(context.Background(), &entry); err != nil {
 		t.Fatal(err)
 	}
-	if !matchesCuratedManifest(entry.Manifest, curatedArtifacts(prepared)) {
+	if !matchesCuratedManifest(entry.Manifest, CuratedArtifacts(prepared)) {
 		t.Fatalf("rebuilt manifest = %#v", entry.Manifest)
 	}
 }

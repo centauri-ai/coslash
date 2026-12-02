@@ -702,7 +702,7 @@ func discoveredEntries(sessions []*session.Session, installID string, claudeRevi
 				live = true
 			}
 		}
-		meta := sessionMetadata(item, installID)
+		meta := SessionMetadata(item, installID)
 		if live {
 			meta.EndedAt = nil
 		}
@@ -960,7 +960,8 @@ func localKey(sourceID, agent, sessionID string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func sessionMetadata(item *session.Session, installID string) hubclient.V4Session {
+// SessionMetadata is the v4 listing metadata for a discovered root session.
+func SessionMetadata(item *session.Session, installID string) hubclient.V4Session {
 	meta := hubclient.V4Session{InstallID: installID, LocalKeyHash: localKey("local", item.Agent, item.ID), Agent: item.Agent,
 		Title: stringValue(item.Name), Summary: stringValue(item.Summary), Repo: stringValue(item.Repository),
 		Branch: stringValue(item.Branch), CWDLabel: cwdLabel(item.WorkingDirectory)}
@@ -1538,7 +1539,7 @@ func (r *Runner) prepareEntry(ctx context.Context, entry *Entry) error {
 		return piSourceProblem(entry.Selection.SessionID, sessionbackupv1.ProblemUnstable)
 	}
 	manifest := entry.Manifest
-	artifacts := curatedArtifacts(prepared)
+	artifacts := CuratedArtifacts(prepared)
 	if !matchesCuratedManifest(manifest, artifacts) {
 		built, err := r.manifest(prepared)
 		if err != nil {
@@ -1631,11 +1632,17 @@ func (r *Runner) prepareUpload(ctx context.Context, selection sessionbackupprodu
 }
 
 func (r *Runner) manifest(prepared *sessionbackupproducer.Prepared) (hubclient.V4Manifest, error) {
-	artifacts := curatedArtifacts(prepared)
+	return BuildCuratedManifest(context.Background(), r.Backup, prepared)
+}
+
+// BuildCuratedManifest packages the same parsed artifacts for desktop sync
+// and for an export from a short-lived agent run.
+func BuildCuratedManifest(ctx context.Context, backup *sessionbackupproducer.Manager, prepared *sessionbackupproducer.Prepared) (hubclient.V4Manifest, error) {
+	artifacts := CuratedArtifacts(prepared)
 	if len(artifacts) == 0 || len(artifacts) > v4MaxArtifacts {
 		return hubclient.V4Manifest{}, errors.New("v4 artifact count unsupported")
 	}
-	reader, err := r.Backup.Reader(prepared.BundleID)
+	reader, err := backup.Reader(prepared.BundleID)
 	if err != nil {
 		return hubclient.V4Manifest{}, err
 	}
@@ -1651,6 +1658,9 @@ func (r *Runner) manifest(prepared *sessionbackupproducer.Prepared) (hubclient.V
 				return hubclient.V4Manifest{}, errors.New("v4 chunk count unsupported")
 			}
 			chunks++
+			if err := ctx.Err(); err != nil {
+				return hubclient.V4Manifest{}, err
+			}
 			size := min(int64(chunkBytes), artifact.ByteLength-offset)
 			body, err := readChunk(reader, artifact.LogicalName, offset, size)
 			if err != nil {
@@ -1674,7 +1684,8 @@ func (r *Runner) manifest(prepared *sessionbackupproducer.Prepared) (hubclient.V
 	return manifest, nil
 }
 
-func curatedArtifacts(prepared *sessionbackupproducer.Prepared) []sessionbackupv1.Artifact {
+// CuratedArtifacts selects the ordered artifacts accepted by Hub v4.
+func CuratedArtifacts(prepared *sessionbackupproducer.Prepared) []sessionbackupv1.Artifact {
 	if prepared == nil {
 		return nil
 	}
@@ -1829,7 +1840,7 @@ func (r *Runner) transfer(ctx context.Context, entry *Entry) error {
 	if err != nil {
 		return err
 	}
-	artifacts := curatedArtifacts(prepared)
+	artifacts := CuratedArtifacts(prepared)
 	manifest := entry.Manifest
 	if !matchesCuratedManifest(manifest, artifacts) || manifest.ContentSHA256 != entry.ContentSHA256 {
 		return errors.New("v4 spool changed during upload")
