@@ -79,7 +79,9 @@ func handleList(
 	mgr *synthesis.Manager,
 	reviewManager *reviewpkg.Manager,
 	remoteManager *remote.Manager,
+	archetypes *archetypeHandler,
 ) {
+	started := time.Now()
 	since, err := parseSince(r.URL.Query().Get("since"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -110,6 +112,9 @@ func handleList(
 		state := reviewManager.Status(reviewpkg.Key(localSourceID, session.Agent, session.ID))
 		session.ReviewPending = state.Pending
 		session.ReviewError = state.Error
+	}
+	if archetypes != nil {
+		archetypes.observeLocal(sessions, since, started)
 	}
 	if r.URL.Query().Get("sourceAware") != "1" {
 		if r.Context().Err() != nil {
