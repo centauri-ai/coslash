@@ -75,6 +75,11 @@ func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
 				if err := os.Mkdir(workingDirectory, 0o700); err != nil {
 					t.Fatal(err)
 				}
+				workingDirectory, err := filepath.EvalSymlinks(workingDirectory)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Chdir(filepath.Dir(workingDirectory))
 				cwdPath := filepath.Join(t.TempDir(), "cwd")
 				originalOpen, originalScript := localTerminalOpener, runOSAScript
 				t.Cleanup(func() { localTerminalOpener, runOSAScript = originalOpen, originalScript })
@@ -83,7 +88,7 @@ func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
 				}
 				runOSAScript = func(_ context.Context, args ...string) error {
 					line := args[len(args)-1]
-					prefix := "cd " + shellQuote(workingDirectory) + "; /bin/sh "
+					prefix := "cd " + shellQuote(workingDirectory) + " && /bin/sh "
 					if !strings.HasPrefix(line, prefix) || len(line) >= 1024 {
 						t.Fatalf("unsafe csh launcher: %q", line)
 					}
@@ -93,7 +98,7 @@ func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
 					return nil
 				}
 				notes := strings.Repeat("private notes ", 100)
-				if err := Terminal(t.Context(), "iterm2", vendors.AgentPi, workingDirectory, "", NewSession, notes); err != nil {
+				if err := Terminal(t.Context(), "iterm2", vendors.AgentPi, filepath.Base(workingDirectory), "", NewSession, notes); err != nil {
 					t.Fatal(err)
 				}
 				if cwd, err := os.ReadFile(cwdPath); err != nil || strings.TrimSpace(string(cwd)) != workingDirectory {
