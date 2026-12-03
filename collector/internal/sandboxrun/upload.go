@@ -18,8 +18,8 @@ import (
 )
 
 // ErrCredentialRejected means Hub no longer accepts the run credential: the
-// run expired or its owner revoked it.
-var ErrCredentialRejected = errors.New("Hub no longer accepts this run's credential; the run expired or was revoked")
+// run expired, was ended, or its owner revoked it.
+var ErrCredentialRejected = errors.New("run credential rejected (revoked or expired)")
 
 // Report counts the outcome of one pass or flush.
 type Report struct {
@@ -44,6 +44,68 @@ type Runner struct {
 	Version string
 	// Export defaults to sandboxexport.Export; tests replace it.
 	Export func(context.Context, sandboxexport.Options) (sandboxexport.Index, error)
+	// RetryDelay is the first wait after Hub says it is temporarily
+	// unavailable; it doubles each retry. Zero means two seconds.
+	RetryDelay time.Duration
+}
+
+// uploadAttempts bounds how often one pass retries a family while Hub is
+// temporarily unavailable. The pass's context bounds the total wait.
+const uploadAttempts = 6
+
+// maxRetryWait caps a single wait, including one Hub asks for in Retry-After.
+const maxRetryWait = time.Minute
+
+// temporary reports whether Hub asked the caller to try again later.
+func temporary(err error) (time.Duration, bool) {
+	var problem hubclient.V4Problem
+	if !errors.As(err, &problem) {
+		return 0, false
+	}
+	if problem.Code == "temporary_unavailable" || problem.HTTPStatus == http.StatusTooManyRequests ||
+		problem.HTTPStatus == http.StatusBadGateway || problem.HTTPStatus == http.StatusServiceUnavailable ||
+		problem.HTTPStatus == http.StatusGatewayTimeout {
+		return problem.RetryAfter, true
+	}
+	return 0, false
+}
+
+// uploadWithRetry uploads one family, retrying while Hub is temporarily
+// unavailable. Each create reuses the family's idempotency key, so a retry
+// resumes the same upload.
+func (r *Runner) uploadWithRetry(ctx context.Context, hub *hubclient.Client, output string, family sandboxexport.Family) (hubclient.V4Status, error) {
+	delay := r.RetryDelay
+	if delay <= 0 {
+		delay = 2 * time.Second
+	}
+	for attempt := 1; ; attempt++ {
+		status, err := uploadFamily(ctx, hub, output, family)
+		retryAfter, again := temporary(err)
+		if !again || attempt == uploadAttempts {
+			return status, err
+		}
+		wait := max(delay, retryAfter)
+		wait = min(wait, maxRetryWait)
+		select {
+		case <-ctx.Done():
+			return status, err
+		case <-time.After(wait):
+		}
+		delay *= 2
+	}
+}
+
+// End tells Hub the run is done. A rejected credential means the run has
+// already ended, so that is not an error.
+func (r *Runner) End(ctx context.Context) error {
+	hub, err := r.hub()
+	if err != nil {
+		return err
+	}
+	if err = hub.EndSandboxRun(ctx); rejected(err) {
+		return nil
+	}
+	return err
 }
 
 type staticCredential string
@@ -80,7 +142,9 @@ func (r *Runner) Pass(ctx context.Context) (Report, error) {
 		return Report{}, err
 	}
 	report := Report{}
-	r.checkFinalizing(ctx, hub, &report)
+	if err := r.checkFinalizing(ctx, hub, &report); err != nil {
+		return report, err
+	}
 
 	scratch, err := os.MkdirTemp(r.Dir, "export-")
 	if err != nil {
@@ -111,15 +175,15 @@ func (r *Runner) Pass(ctx context.Context) (Report, error) {
 			report.Finalizing++
 			continue
 		}
-		status, err := uploadFamily(ctx, hub, output, family)
+		status, err := r.uploadWithRetry(ctx, hub, output, family)
 		switch {
 		case err != nil:
 			report.Failed++
 			report.Problem = problemCode(err)
-			var problem hubclient.V4Problem
-			if errors.As(err, &problem) && problem.HTTPStatus == http.StatusUnauthorized {
+			if rejected(err) {
 				return report, ErrCredentialRejected
 			}
+			var problem hubclient.V4Problem
 			if errors.As(err, &problem) && problem.Code == "sync_paused" {
 				// The owner paused sync; nothing else will upload until they resume.
 				return report, nil
@@ -140,10 +204,19 @@ func (r *Runner) Pass(ctx context.Context) (Report, error) {
 	return report, nil
 }
 
+// rejected reports whether Hub refused the run credential.
+func rejected(err error) bool {
+	var problem hubclient.V4Problem
+	return errors.As(err, &problem) && problem.HTTPStatus == http.StatusUnauthorized
+}
+
 // checkFinalizing moves uploads Hub has finished publishing to Uploaded.
-func (r *Runner) checkFinalizing(ctx context.Context, hub *hubclient.Client, report *Report) {
+func (r *Runner) checkFinalizing(ctx context.Context, hub *hubclient.Client, report *Report) error {
 	for id, pending := range r.State.Finalizing {
 		status, err := hub.V4Status(ctx, pending.UploadID)
+		if rejected(err) {
+			return ErrCredentialRejected
+		}
 		if err != nil {
 			continue
 		}
@@ -159,7 +232,7 @@ func (r *Runner) checkFinalizing(ctx context.Context, hub *hubclient.Client, rep
 			report.Problem = status.FailureCode
 		}
 	}
-	_ = r.State.Save(r.Dir)
+	return r.State.Save(r.Dir)
 }
 
 // Wait polls until Hub has published every finalizing upload or ctx ends.
@@ -170,7 +243,9 @@ func (r *Runner) Wait(ctx context.Context, every time.Duration) (Report, error) 
 	}
 	report := Report{}
 	for len(r.State.Finalizing) > 0 {
-		r.checkFinalizing(ctx, hub, &report)
+		if err := r.checkFinalizing(ctx, hub, &report); err != nil {
+			return report, err
+		}
 		if len(r.State.Finalizing) == 0 {
 			break
 		}

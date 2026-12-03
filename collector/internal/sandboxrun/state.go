@@ -87,3 +87,11 @@ func (s *State) Save(dir string) error {
 	}
 	return atomicfile.Write(filepath.Join(dir, stateName), data, 0o600, nil)
 }
+
+// End forgets the credential and marks the run ended, so no later command
+// can use it.
+func (s *State) End(dir string) error {
+	s.Credential, s.Ended = "", true
+	s.Finalizing = map[string]Pending{}
+	return s.Save(dir)
+}
