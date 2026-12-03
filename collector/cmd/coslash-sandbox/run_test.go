@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/centauri-ai/coslash/collector/internal/hubclient"
+	"github.com/centauri-ai/coslash/collector/internal/sandboxexport"
 	"github.com/centauri-ai/coslash/collector/internal/sandboxrun"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/codex"
 )
@@ -40,6 +41,11 @@ type fakeHub struct {
 	badAuth   []string
 	// keys maps an idempotency key to its upload's state, as Hub does.
 	keys map[string]string
+	// unavailable is how many creates answer 503 temporary_unavailable.
+	unavailable int
+	// ends counts self:end calls; once revoked, the credential gets 401.
+	ends    int
+	revoked bool
 }
 
 func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,9 +63,19 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ExpiresAt: time.Now().Add(time.Hour).UTC(), Agent: "codex"})
 		return
 	}
+	if h.revoked && r.Header.Get("Authorization") == "Bearer "+testCredential {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+testCredential || r.Header.Get("Cookie") != "" {
 		h.badAuth = append(h.badAuth, r.Method+" "+r.URL.Path)
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == hubclient.SandboxEndPath {
+		h.ends++
+		h.revoked = true
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	path, ok := strings.CutPrefix(r.URL.Path, hubclient.SandboxUploadsPath)
@@ -80,6 +96,13 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var create hubclient.V4Create
 		_ = json.NewDecoder(r.Body).Decode(&create)
 		h.created = append(h.created, create)
+		if h.unavailable > 0 {
+			h.unavailable--
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			io.WriteString(w, `{"code":"temporary_unavailable"}`)
+			return
+		}
 		if h.keys == nil {
 			h.keys = map[string]string{}
 		}
@@ -186,8 +209,8 @@ func TestStartAndFinalFlushUploadThroughTheSandboxRoutes(t *testing.T) {
 		flushed.Exported != 1 || flushed.Excluded != 1 || flushed.Accepted != 1 {
 		t.Fatalf("flush output %s err=%v", stdout.String(), err)
 	}
-	if len(hub.badAuth) != 0 || len(hub.created) != 1 || hub.finalized != 1 || len(hub.chunks) == 0 {
-		t.Fatalf("hub saw badAuth=%v created=%d finalized=%d chunks=%d", hub.badAuth, len(hub.created), hub.finalized, len(hub.chunks))
+	if len(hub.badAuth) != 0 || len(hub.created) != 1 || hub.finalized != 1 || len(hub.chunks) == 0 || hub.ends != 1 {
+		t.Fatalf("hub saw badAuth=%v created=%d finalized=%d chunks=%d ends=%d", hub.badAuth, len(hub.created), hub.finalized, len(hub.chunks), hub.ends)
 	}
 	session := hub.created[0].Session
 	if session.Agent != "codex" || session.InstallID != testRunID || len(session.LocalKeyHash) != 64 || len(hub.created[0].IdempotencyKey) < 16 {
@@ -307,11 +330,116 @@ func TestStreamerUploadsInTheBackgroundAndFinalFlushStopsIt(t *testing.T) {
 	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	if hub.finalized != 1 || len(hub.badAuth) != 0 {
-		t.Fatalf("finalized=%d badAuth=%v: the family must upload once", hub.finalized, hub.badAuth)
+	if hub.finalized != 1 || len(hub.badAuth) != 0 || hub.ends != 1 {
+		t.Fatalf("finalized=%d badAuth=%v ends=%d: the family must upload once and the run end", hub.finalized, hub.badAuth, hub.ends)
 	}
 	log, _ := os.ReadFile(filepath.Join(stateDir, "stream.log"))
 	if bytes.Contains(log, []byte(testCredential)) {
 		t.Fatal("stream log contains the run credential")
+	}
+}
+
+// startForegroundRun claims a run with one in-workspace Codex session and no
+// background upload, and returns its state directory.
+func startForegroundRun(t *testing.T, hub *fakeHub) string {
+	t.Helper()
+	server := httptest.NewServer(hub)
+	t.Cleanup(server.Close)
+	runHome := t.TempDir()
+	t.Setenv("HOME", runHome)
+	workspace, _ := filepath.EvalSymlinks(t.TempDir())
+	writeCodexSession(t, runHome, "11111111-2222-3333-4444-555555555555", workspace)
+	stateDir := filepath.Join(t.TempDir(), "state")
+	var stderr bytes.Buffer
+	args := []string{"start", "--hub", server.URL, "--code", testCode, "--workspace", workspace, "--state", stateDir, "--stream=false"}
+	if code := run(t.Context(), args, io.Discard, &stderr); code != 0 {
+		t.Fatalf("start=%d stderr=%s", code, stderr.String())
+	}
+	return stateDir
+}
+
+type flushOutput struct {
+	sandboxrun.Report
+	Complete, Ended bool
+}
+
+func flush(t *testing.T, stateDir string, args ...string) (int, flushOutput, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), append([]string{"flush", "--state", stateDir}, args...), &stdout, &stderr)
+	var out flushOutput
+	if stdout.Len() > 0 {
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("flush output %q: %v", stdout.String(), err)
+		}
+	}
+	return code, out, stderr.String()
+}
+
+func TestFinalFlushRetriesWhileHubIsTemporarilyUnavailable(t *testing.T) {
+	retryDelay = time.Millisecond
+	t.Cleanup(func() { retryDelay = 0 })
+	hub := &fakeHub{chunks: map[string][]byte{}, unavailable: 2}
+	stateDir := startForegroundRun(t, hub)
+	code, out, stderr := flush(t, stateDir, "--final")
+	if code != 0 || !out.Complete || !out.Ended || out.Accepted != 1 || out.Failed != 0 {
+		t.Fatalf("flush=%d out=%+v stderr=%s", code, out, stderr)
+	}
+	if len(hub.created) != 3 || hub.finalized != 1 || hub.ends != 1 {
+		t.Fatalf("created=%d finalized=%d ends=%d, want two retries then one upload", len(hub.created), hub.finalized, hub.ends)
+	}
+}
+
+func TestFinalFlushEndsTheRunEvenWhenSessionsWereSkipped(t *testing.T) {
+	exportSessions = func(ctx context.Context, opts sandboxexport.Options) (sandboxexport.Index, error) {
+		index, err := sandboxexport.Export(ctx, opts)
+		index.Skipped++ // as if one session could not be read
+		return index, err
+	}
+	t.Cleanup(func() { exportSessions = nil })
+	hub := &fakeHub{chunks: map[string][]byte{}}
+	stateDir := startForegroundRun(t, hub)
+	code, out, stderr := flush(t, stateDir, "--final")
+	if code != 3 || !out.Complete || !out.Ended || out.Skipped != 1 || out.Accepted != 1 {
+		t.Fatalf("flush=%d out=%+v stderr=%s, want exit 3 with the run ended and the skip reported", code, out, stderr)
+	}
+	state, err := sandboxrun.LoadState(stateDir)
+	if err != nil || state.Credential != "" || !state.Ended || hub.ends != 1 {
+		t.Fatalf("state %+v err=%v ends=%d: the run must end on Hub and locally", state, err, hub.ends)
+	}
+}
+
+func TestFinalFlushKeepsTheRunWhenHubFailsAnUpload(t *testing.T) {
+	retryDelay = time.Millisecond
+	t.Cleanup(func() { retryDelay = 0 })
+	hub := &fakeHub{chunks: map[string][]byte{}, unavailable: 100}
+	stateDir := startForegroundRun(t, hub)
+	code, out, stderr := flush(t, stateDir, "--final")
+	if code != 3 || out.Complete || out.Ended || out.Failed != 1 || out.Problem != "temporary_unavailable" {
+		t.Fatalf("flush=%d out=%+v stderr=%s, want exit 3 with the run still open", code, out, stderr)
+	}
+	state, err := sandboxrun.LoadState(stateDir)
+	if err != nil || state.Credential == "" || state.Ended || hub.ends != 0 {
+		t.Fatalf("state ended=%v err=%v ends=%d: a failed upload must keep the credential", state.Ended, err, hub.ends)
+	}
+}
+
+func TestRejectedCredentialEndsTheRunLocally(t *testing.T) {
+	hub := &fakeHub{chunks: map[string][]byte{}}
+	stateDir := startForegroundRun(t, hub)
+	hub.mu.Lock()
+	hub.revoked = true // the owner revoked the run
+	hub.mu.Unlock()
+	code, _, stderr := flush(t, stateDir)
+	if code != 1 || !strings.Contains(stderr, "run credential rejected (revoked or expired)") {
+		t.Fatalf("flush=%d stderr=%q", code, stderr)
+	}
+	state, err := sandboxrun.LoadState(stateDir)
+	if err != nil || state.Credential != "" || !state.Ended {
+		t.Fatalf("state %+v err=%v: a rejected credential must be forgotten", state, err)
+	}
+	var stdout bytes.Buffer
+	if code := run(t.Context(), []string{"status", "--state", stateDir}, &stdout, io.Discard); code != 0 || !strings.Contains(stdout.String(), `"ended":true`) {
+		t.Fatalf("status=%d %s", code, stdout.String())
 	}
 }

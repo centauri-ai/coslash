@@ -75,21 +75,32 @@ coslash-sandbox flush --final
 1. It stops the background upload.
 2. It uploads every new or changed session.
 3. It waits, up to `--timeout` (default `2m`, at most `10m`), until Hub has
-   published each one.
-4. After a complete flush it deletes the run credential.
+   published each one. While Hub reports that it is temporarily unavailable,
+   it retries with backoff and honors `Retry-After`.
+4. Once Hub has every exported session, it ends the run on Hub and deletes
+   the run credential. Hub then rejects the credential at once instead of at
+   the run's expiry.
 
 It prints one JSON line with these fields:
 
 - `exported`, `uploaded`, `unchanged`, `finalizing`, `failed`, `skipped`,
   `excluded`: counts for this flush;
 - `accepted`: every session Hub has published for the run;
-- `complete`;
-- `ended`.
+- `complete`: Hub has every session the export produced;
+- `ended`: the run is over and the credential is gone.
 
-The exit status is `0` when complete. It is `3` when something is still
-finalizing, failed, was skipped or hit a limit; in that case the credential is
-kept, so `flush --final` can be run again. It is `1` on an error and `2` on
-incorrect usage.
+The exit status is `0` when the flush is complete and nothing was skipped.
+
+It is `3` in two cases:
+
+- **Upload not finished.** Hub failed an upload or is still publishing one
+  (`complete` is `false`). The run and its credential are kept, so
+  `flush --final` can be run again.
+- **Sessions left out.** The export skipped a session it could not read, or
+  hit a size or count limit (`skipped` above `0` or `limited`). Another flush
+  cannot fix these, so `--final` still ends the run.
+
+It is `1` on an error and `2` on incorrect usage.
 
 `flush` without `--final` uploads and waits in the same way but keeps the run
 going. `status` prints the run, whether the background upload is running, and
@@ -101,8 +112,11 @@ The run credential can only create and complete uploads for its own run, and
 it expires with the run. The owner can end it early with
 `coslash_revoke_sandbox`. Hub files each session under a key derived from the
 run, so a run cannot overwrite a session from a device or another run. The
-owner's sync pause and leave-out rules apply. When the credential is rejected,
-the background upload stops.
+owner's sync pause and leave-out rules apply.
+
+When Hub rejects the credential, the collector reports
+`run credential rejected (revoked or expired)`. It then deletes the credential
+and marks the run ended, which `status` shows. The background upload stops.
 
 ## Export for a launcher
 

@@ -314,6 +314,18 @@ func (p V4Problem) Error() string { return "Hub v4: " + p.Code }
 // SandboxUploadsPath is the upload collection for a sandbox run credential.
 const SandboxUploadsPath = "/v4/sandbox-runs/self/uploads"
 
+// SandboxEndPath ends the calling sandbox run.
+const SandboxEndPath = "/v4/sandbox-runs/self:end"
+
+// EndSandboxRun tells Hub the sandbox run is done, so its credential stops
+// working at once. It is only valid for a client using SandboxUploadsPath.
+func (c *Client) EndSandboxRun(ctx context.Context) error {
+	if c.UploadsPath != SandboxUploadsPath {
+		return errors.New("not a sandbox run client")
+	}
+	return c.v4Request(ctx, http.MethodPost, SandboxEndPath, nil, nil)
+}
+
 // uploadsPath is the v4 upload collection. A sandbox run sets UploadsPath to
 // SandboxUploadsPath; every other client uses the device routes.
 func (c *Client) uploadsPath() string {

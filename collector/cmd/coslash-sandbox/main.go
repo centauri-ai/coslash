@@ -211,8 +211,15 @@ func useHome(state *sandboxrun.State) {
 	}
 }
 
+// Tests replace these to simulate export skips and to retry quickly.
+var (
+	exportSessions func(context.Context, sandboxexport.Options) (sandboxexport.Index, error)
+	retryDelay     time.Duration
+)
+
 func runner(stateDir string, state *sandboxrun.State) *sandboxrun.Runner {
-	return &sandboxrun.Runner{Dir: stateDir, State: state, HTTP: &http.Client{Timeout: 2 * time.Minute}, Version: version}
+	return &sandboxrun.Runner{Dir: stateDir, State: state, HTTP: &http.Client{Timeout: 2 * time.Minute}, Version: version,
+		Export: exportSessions, RetryDelay: retryDelay}
 }
 
 // runStream is the background loop start launches. It uploads once per
@@ -264,6 +271,9 @@ func runStream(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		_ = encoder.Encode(line)
 		if errors.Is(err, sandboxrun.ErrCredentialRejected) {
+			if err := endLocally(ctx, stateDir); err != nil {
+				return fail(stderr, err)
+			}
 			return 1
 		}
 		wait := min(interval, time.Until(state.ExpiresAt))
@@ -273,6 +283,21 @@ func runStream(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		case <-time.After(wait):
 		}
 	}
+}
+
+// endLocally forgets a run's credential after Hub rejected it, so status
+// shows the run ended and no later command tries the credential again.
+func endLocally(ctx context.Context, stateDir string) error {
+	unlock, err := lockRun(ctx, stateDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	state, err := sandboxrun.LoadState(stateDir)
+	if err != nil {
+		return err
+	}
+	return state.End(stateDir)
 }
 
 func pass(ctx context.Context, stateDir string, state *sandboxrun.State) (sandboxrun.Report, error) {
@@ -291,8 +316,10 @@ func pass(ctx context.Context, stateDir string, state *sandboxrun.State) (sandbo
 }
 
 // runFlush uploads everything now and waits until Hub has published it.
-// With --final it first stops the background upload, and after a complete
-// flush it deletes the run credential.
+// With --final it first stops the background upload. Once Hub has every
+// session that could be exported, it ends the run on Hub and deletes the
+// run credential. Sessions the export skipped or left out by a limit do not
+// keep the run open: they are reported, and the exit status is 3.
 func runFlush(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("flush", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -319,10 +346,20 @@ func runFlush(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	useHome(state)
 	report, err := pass(ctx, stateDir, state)
+	if errors.Is(err, sandboxrun.ErrCredentialRejected) {
+		if endErr := endLocally(context.WithoutCancel(ctx), stateDir); endErr != nil {
+			return fail(stderr, errors.Join(err, endErr))
+		}
+	}
 	if err != nil {
 		return fail(stderr, err)
 	}
 	waited, err := runner(stateDir, state).Wait(ctx, 2*time.Second)
+	if errors.Is(err, sandboxrun.ErrCredentialRejected) {
+		if endErr := endLocally(context.WithoutCancel(ctx), stateDir); endErr != nil {
+			return fail(stderr, errors.Join(err, endErr))
+		}
+	}
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -332,10 +369,14 @@ func runFlush(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if waited.Problem != "" {
 		report.Problem = waited.Problem
 	}
-	complete := report.Failed == 0 && report.Finalizing == 0 && report.Skipped == 0 && !report.Limited
+	// Complete means Hub has every session the export produced. Skips and
+	// limits are local and another flush cannot fix them.
+	complete := report.Failed == 0 && report.Finalizing == 0
 	if *final && complete {
-		state.Credential, state.Ended = "", true
-		if err := state.Save(stateDir); err != nil {
+		if err := runner(stateDir, state).End(ctx); err != nil {
+			return fail(stderr, fmt.Errorf("Hub has every session, but the run could not be ended; run flush --final again: %w", err))
+		}
+		if err := state.End(stateDir); err != nil {
 			return fail(stderr, err)
 		}
 	}
@@ -344,7 +385,7 @@ func runFlush(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		Complete bool `json:"complete"`
 		Ended    bool `json:"ended"`
 	}{report, complete, state.Ended})
-	if !complete {
+	if !complete || report.Skipped > 0 || report.Limited {
 		return 3
 	}
 	return 0
