@@ -38,7 +38,7 @@ var axes = []struct {
 	pair, first, second string
 	rules               []rule
 }{
-	{"EI", "Ensemble", "Immersed", []rule{{"depth", "Sessions at once", 2, 6, 1, false, 2}, {"reposPerDay", "Repos per day", 2, 5, 1, false, 1}, {"withSub", "Sessions with subagents", .15, 1, 0, false, 1}, {"compacted", "Sessions compacted", .25, 1, 0, true, 1}}},
+	{"EI", "Ensemble", "Immersed", []rule{{"depth", "Sessions at once", 1.5, 3, 1, false, 2}, {"reposPerDay", "Repos per day", 2, 5, 1, false, 1}, {"withSub", "Sessions with subagents", .15, 1, 0, false, 1}, {"compacted", "Sessions compacted", .25, 1, 0, true, 1}}},
 	{"SN", "Shipper", "Navigator", []rule{{"closed", "Sessions with a commit or PR", .5, 1, 0, false, 2}, {"withEdits", "Sessions with edits", .5, 1, 0, false, 1}}},
 	{"TF", "Test-led", "Feel-led", []rule{{"editedTested", "Editing sessions tested", .5, 1, 0, false, 2}, {"testRunsPerRound", "Test/build runs per round", .5, 3, 0, false, 1}, {"browser", "Sessions with recorded browser activity", .15, 1, 0, false, 1}}},
 	{"JP", "Judge", "Patron", []rule{{"youShare", "Decisions made by you", .5, 1, 0, false, 2}, {"turnTime", "Agent minutes per round", 2, 10, 0, true, 1}, {"rounds", "Rounds per session", 6, 20, 0, false, 1}, {"withAsk", "Sessions asking you", .2, 1, 0, false, 1}, {"withSkill", "Sessions using skills", .3, 1, 0, false, 1}}},

@@ -50,7 +50,7 @@ The last column shows **low / neutral / high** values used to scale each signal.
 
 | Signal | Calculation | Pull and weight | Low / neutral / high |
 | --- | --- | --- | --- |
-| Sessions at once | Average concurrent sessions during active time; overlapping rounds from one session count once. | E, double | 1 / 2 / 6 |
+| Sessions at once | Average daily peak: on each calendar day with at least 30 minutes of running time, the most sessions running together for at least 5 minutes in total. A session runs from a prompt to its last recorded activity in that round, including any wait for your answer to its question. | E, double | 1 / 1.5 / 3 |
 | Repos per day | Mean distinct repositories per active calendar day, including each day crossed by a timed round. | E | 1 / 2 / 5 |
 | Sessions with subagents | Sessions with at least one recorded subagent ÷ sessions supporting subagents. | E | 0% / 15% / 100% |
 | Sessions compacted | Sessions with at least one compaction ÷ sessions supporting compactions. | I | 0% / 25% / 100% |
@@ -67,7 +67,7 @@ The last column shows **low / neutral / high** values used to scale each signal.
 
 For each signal, the low value maps to 0, neutral to 0.5, and high to 1, with linear interpolation on either side and values outside the range clamped. Compaction and agent-minutes signals reverse that scale because they pull toward the second pole. The dimension score is the weighted mean of available scoring signals; the browser observation is displayed separately and has no scoring weight. A score of at least 0.5 selects the first letter; otherwise it selects the second. Strength is the larger of the score and its complement.
 
-For example, three sessions at once maps to 0.625 toward E: halfway is two sessions, and the upper endpoint is six. Its double weight makes it twice as influential as each other available E/I signal.
+For example, a daily peak of two sessions at once maps to 0.67 toward E: neutral is 1.5 sessions, and the upper endpoint is three. Its double weight makes it twice as influential as each other available E/I signal.
 
 Expand **J / P** and select **About this signal** to see how decision attribution is calculated, along with optional synthesis setup instructions and shortcuts to Settings and your sessions. This explanation remains available after enough decisions have been collected. Enable synthesis by choice, open substantial local sessions in the selected window, and let their summaries finish before reopening AMBTI. The threshold is five cited decisions across the selected group, not five sessions or five human decisions.
 

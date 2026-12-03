@@ -222,8 +222,40 @@ type window struct {
 	session    int
 }
 
-// Depth sweeps half-open active windows, counting each session at most once.
-func Depth(windows []window) *float64 {
+func nextLocalDay(from int64, location *time.Location) int64 {
+	local := time.UnixMilli(from).In(location)
+	year, month, day := local.Date()
+	nextDate := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
+	next := time.Date(nextDate.Year(), nextDate.Month(), nextDate.Day(), 0, 0, 0, 0, location)
+	ny, nm, nd := next.In(location).Date()
+	if next.UnixMilli() > from && ny == nextDate.Year() && nm == nextDate.Month() && nd == nextDate.Day() {
+		return next.UnixMilli()
+	}
+
+	// A skipped midnight can normalize to the previous date. Find the first
+	// instant after from whose local date changes instead of trusting that value.
+	sameDay := func(at int64) bool {
+		y, m, d := time.UnixMilli(at).In(location).Date()
+		return y == year && m == month && d == day
+	}
+	lo, hi := from, from+int64(time.Hour/time.Millisecond)
+	for sameDay(hi) {
+		lo, hi = hi, hi+int64(time.Hour/time.Millisecond)
+	}
+	for lo+1 < hi {
+		mid := lo + (hi-lo)/2
+		if sameDay(mid) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return hi
+}
+
+// Depth averages each day's peak: the most sessions running together for at least
+// 5 minutes that day. Days with under 30 minutes of running time are skipped.
+func Depth(windows []window, location *time.Location) *float64 {
 	type boundary struct {
 		at             int64
 		session, delta int
@@ -241,13 +273,20 @@ func Depth(windows []window) *float64 {
 	counts := map[int]int{}
 	active := 0
 	last := events[0].at
-	weighted, union := 0.0, 0.0
+	timeByCount := map[int64][]int64{}
 	for i := 0; i < len(events); {
 		at := events[i].at
-		dt := float64(at - last)
-		if active > 0 {
-			weighted += dt * float64(active)
-			union += dt
+		for from := last; active > 0 && from < at; {
+			local := time.UnixMilli(from).In(location)
+			day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+			to := min(at, nextLocalDay(from, location))
+			byCount := timeByCount[day]
+			for len(byCount) <= active {
+				byCount = append(byCount, 0)
+			}
+			byCount[active] += to - from
+			timeByCount[day] = byCount
+			from = to
 		}
 		for i < len(events) && events[i].at == at {
 			e := events[i]
@@ -263,10 +302,24 @@ func Depth(windows []window) *float64 {
 		}
 		last = at
 	}
-	if union == 0 {
+	peaks, days := 0, 0
+	for _, byCount := range timeByCount {
+		running, peak := int64(0), 0
+		for k := len(byCount) - 1; k >= 1; k-- {
+			running += byCount[k]
+			if peak == 0 && running >= 5*60000 {
+				peak = k
+			}
+		}
+		if running >= 30*60000 {
+			peaks += peak
+			days++
+		}
+	}
+	if days == 0 {
 		return nil
 	}
-	return number(weighted / union)
+	return number(float64(peaks) / float64(days))
 }
 func crossSession(sessions []Skeleton, m Metrics, location *time.Location) {
 	if location == nil {
@@ -281,22 +334,20 @@ func crossSession(sessions []Skeleton, m Metrics, location *time.Location) {
 				windows = append(windows, window{r.Start, r.End, i})
 				timed[i] = true
 				if s.Repo != "" {
-					day := time.UnixMilli(r.Start).In(location)
-					end := time.UnixMilli(r.End - 1).In(location)
-					day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, location)
-					for !day.After(end) {
+					for at := r.Start; at < r.End; {
+						day := time.UnixMilli(at).In(location)
 						key := day.Format("2006-01-02")
 						if days[key] == nil {
 							days[key] = map[string]bool{}
 						}
 						days[key][s.Repo] = true
-						day = day.AddDate(0, 0, 1)
+						at = nextLocalDay(at, location)
 					}
 				}
 			}
 		}
 	}
-	m["depth"] = Depth(windows)
+	m["depth"] = Depth(windows, location)
 	m["reposPerDay"] = nil
 	if len(days) > 0 {
 		total := 0

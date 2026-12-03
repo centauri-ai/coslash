@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
-	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/centauri-ai/coslash/collector/internal/session"
 )
@@ -102,28 +102,81 @@ func TestSelectionOrderBoundariesAndFamilies(t *testing.T) {
 }
 func TestDepthAgainstReference(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
+	zone := time.FixedZone("UTC+2", 2*3600)
 	for n := 1; n <= 100; n++ {
 		windows := []window{}
 		for i := 0; i < n; i++ {
-			start := rng.Int64N(100)
-			windows = append(windows, window{start, start + 1 + rng.Int64N(20), i % 10})
+			start := rng.Int64N(3 * 1440)
+			windows = append(windows, window{start * 60000, (start + 1 + rng.Int64N(120)) * 60000, i % 10})
 		}
-		weighted, union := 0.0, 0.0
-		for at := int64(0); at < 120; at++ {
+		minutesAtLeast := map[int64][]int{}
+		for at := int64(0); at < 4*1440; at++ {
 			active := map[int]bool{}
 			for _, w := range windows {
-				if w.start <= at && w.end > at {
+				if w.start <= at*60000 && w.end > at*60000 {
 					active[w.session] = true
 				}
 			}
-			if len(active) > 0 {
-				union++
-				weighted += float64(len(active))
+			day := (at + 120) / 1440
+			for len(minutesAtLeast[day]) <= len(active) {
+				minutesAtLeast[day] = append(minutesAtLeast[day], 0)
+			}
+			for k := 1; k <= len(active); k++ {
+				minutesAtLeast[day][k]++
 			}
 		}
-		if got := Depth(windows); got == nil || math.Abs(*got-weighted/union) > 1e-10 {
-			t.Fatalf("n=%d depth=%v expected=%v", n, got, weighted/union)
+		peaks, days := 0, 0
+		for _, atLeast := range minutesAtLeast {
+			if len(atLeast) < 2 || atLeast[1] < 30 {
+				continue
+			}
+			peak := 1
+			for k, minutes := range atLeast {
+				if minutes >= 5 {
+					peak = max(peak, k)
+				}
+			}
+			peaks += peak
+			days++
 		}
+		got := Depth(windows, zone)
+		if days == 0 {
+			if got != nil {
+				t.Fatalf("n=%d depth=%v expected none", n, *got)
+			}
+			continue
+		}
+		if want := float64(peaks) / float64(days); got == nil || *got != want {
+			t.Fatalf("n=%d depth=%v expected=%v", n, got, want)
+		}
+	}
+}
+func TestDepthAveragesDailyPeaks(t *testing.T) {
+	const minute, day = int64(60000), int64(1440 * 60000)
+	for _, tc := range []struct {
+		name    string
+		windows []window
+		want    *float64
+	}{
+		{"a long solo session does not hide a parallel burst", []window{{0, 600 * minute, 0}, {60 * minute, 70 * minute, 1}, {60 * minute, 70 * minute, 2}}, number(3)},
+		{"an overlap under five minutes is not a peak", []window{{0, 600 * minute, 0}, {60 * minute, 64 * minute, 1}}, number(1)},
+		{"days average their peaks", []window{{0, 60 * minute, 0}, {0, 60 * minute, 1}, {day, day + 60*minute, 0}}, number(1.5)},
+		{"days under thirty minutes are skipped", []window{{0, 29 * minute, 0}, {0, 29 * minute, 1}}, nil},
+	} {
+		if got := Depth(tc.windows, time.UTC); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+func TestDepthAdvancesAcrossSkippedMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2018, time.November, 4, 23, 30, 0, 0, zone).UnixMilli()
+	end := time.Date(2018, time.November, 5, 0, 30, 0, 0, zone).UnixMilli()
+	if got := Depth([]window{{start, end, 0}}, zone); !reflect.DeepEqual(got, number(1)) {
+		t.Fatalf("got %v want 1", got)
 	}
 }
 func TestMetricsMissingInputsAndQuantiles(t *testing.T) {
@@ -160,7 +213,7 @@ func TestLeanMonotonicAndScoringNeeds(t *testing.T) {
 		}
 		last = v
 	}
-	m := Metrics{"depth": number(2), "reposPerDay": number(2), "withSub": number(.15), "compacted": number(.25), "decisions": number(4), "youShare": number(1)}
+	m := Metrics{"depth": number(1.5), "reposPerDay": number(2), "withSub": number(.15), "compacted": number(.25), "decisions": number(4), "youShare": number(1)}
 	g := Score(m)
 	if !g.Axes[0].Borderline || g.Axes[0].Letter != "E" || g.Axes[3].Signals[0].Pull != nil {
 		t.Fatal(g)
