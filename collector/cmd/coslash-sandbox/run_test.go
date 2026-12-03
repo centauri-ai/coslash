@@ -345,8 +345,10 @@ func startForegroundRun(t *testing.T, hub *fakeHub) string {
 	t.Helper()
 	server := httptest.NewServer(hub)
 	t.Cleanup(server.Close)
+	// Windows ignores $HOME, so name the store through CODEX_HOME.
 	runHome := t.TempDir()
 	t.Setenv("HOME", runHome)
+	t.Setenv("CODEX_HOME", filepath.Join(runHome, ".codex"))
 	workspace, _ := filepath.EvalSymlinks(t.TempDir())
 	writeCodexSession(t, runHome, "11111111-2222-3333-4444-555555555555", workspace)
 	stateDir := filepath.Join(t.TempDir(), "state")
@@ -382,6 +384,9 @@ func TestFinalFlushRetriesWhileHubIsTemporarilyUnavailable(t *testing.T) {
 	hub := &fakeHub{chunks: map[string][]byte{}, unavailable: 2}
 	stateDir := startForegroundRun(t, hub)
 	code, out, stderr := flush(t, stateDir, "--final")
+	if out.Exported != 1 {
+		t.Fatalf("exported %d sessions, want 1; stderr=%s", out.Exported, stderr)
+	}
 	if code != 0 || !out.Complete || !out.Ended || out.Accepted != 1 || out.Failed != 0 {
 		t.Fatalf("flush=%d out=%+v stderr=%s", code, out, stderr)
 	}
