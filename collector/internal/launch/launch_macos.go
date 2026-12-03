@@ -79,13 +79,17 @@ func runMacTerminalScript(ctx context.Context, workingDirectory, command string,
 	if err != nil {
 		return err
 	}
-	script := "rm -f " + shellQuote(path) + "\n" + terminalScript(shell, workingDirectory, command) + "\n"
+	scriptWorkingDirectory := workingDirectory
+	if csh {
+		scriptWorkingDirectory = "."
+	}
+	script := "rm -f " + shellQuote(path) + "\n" + terminalScript(shell, scriptWorkingDirectory, command) + "\n"
 	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		return errors.Join(fmt.Errorf("launch: staging terminal script: %w", err), removeHandoffFile(path))
 	}
 	commandLine := source + " " + shellQuote(path)
 	if csh {
-		commandLine = "cd " + shellQuote(workingDirectory) + "; " + commandLine
+		commandLine = "cd " + shellQuote(workingDirectory) + " && " + commandLine + "; rm -f " + shellQuote(path)
 	}
 	if err := runOSAScript(ctx, append(appleScript, "--", commandLine)...); err != nil {
 		if ctx.Err() != nil {
