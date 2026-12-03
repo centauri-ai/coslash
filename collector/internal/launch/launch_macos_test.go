@@ -175,10 +175,20 @@ func TestMacTerminalsUseFishSource(t *testing.T) {
 
 func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
 	home := t.TempDir()
-	workingDirectory := filepath.Join(t.TempDir(), "requested ' directory")
+	parentDirectory := t.TempDir()
+	originalDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(originalDirectory) })
+	if err := os.Chdir(parentDirectory); err != nil {
+		t.Fatal(err)
+	}
+	workingDirectory := "requested ' directory"
 	if err := os.Mkdir(workingDirectory, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	absoluteWorkingDirectory := filepath.Join(parentDirectory, workingDirectory)
 	cwdPath := filepath.Join(home, "cwd")
 	t.Setenv("COSLASH_HOME", home)
 	t.Setenv("SHELL", "/bin/csh")
@@ -186,7 +196,7 @@ func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
 	t.Cleanup(func() { runOSAScript = original })
 	runOSAScript = func(_ context.Context, args ...string) error {
 		line := args[len(args)-1]
-		prefix := "cd " + shellQuote(workingDirectory) + "; /bin/sh "
+		prefix := "cd " + shellQuote(workingDirectory) + " && /bin/sh "
 		if !strings.HasPrefix(line, prefix) {
 			t.Fatalf("csh Terminal command = %q, want prefix %q", line, prefix)
 		}
@@ -196,12 +206,16 @@ func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
 		}
 		return nil
 	}
-	if err := openMacTerminal(context.Background(), workingDirectory, "true"); err != nil {
+	if err := openMacTerminal(context.Background(), workingDirectory, "pwd > result"); err != nil {
 		t.Fatal(err)
 	}
 	cwd, err := os.ReadFile(cwdPath)
-	if err != nil || strings.TrimSpace(string(cwd)) != workingDirectory {
+	if err != nil || strings.TrimSpace(string(cwd)) != absoluteWorkingDirectory {
 		t.Fatalf("interactive shell cwd = %q, error = %v", cwd, err)
+	}
+	result, err := os.ReadFile(filepath.Join(absoluteWorkingDirectory, "result"))
+	if err != nil || strings.TrimSpace(string(result)) != absoluteWorkingDirectory {
+		t.Fatalf("agent working directory = %q, error = %v", result, err)
 	}
 }
 
