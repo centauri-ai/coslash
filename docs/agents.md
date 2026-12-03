@@ -99,7 +99,10 @@ agent and descendants; results are returned directly, without a job store or
 status/log commands. After a connection failure, inspect any edits before
 retrying: an interrupted task can have made changes.
 
-Interactive handoffs on macOS need the system `expect` command. On macOS and Windows, Grok Build is also a handoff and review destination after you log in to it. On Windows, a Grok review can read files outside the worktree. Read [Data and privacy](data-and-privacy.md) before you use it.
+Interactive handoffs on macOS need the system `expect` command. When using
+iTerm2, keep the default profile's shell consistent with Local's `SHELL`
+environment variable; coSlash does not detect custom shell overrides in profiles.
+On macOS and Windows, Grok Build is also a handoff and review destination after you log in to it. On Windows, a Grok review can read files outside the worktree. Read [Data and privacy](data-and-privacy.md) before you use it.
 
 Local search returns `decisions` and distinct ranked `sessions`, keyed by
 `sourceId`, `agent`, and `sessionId`, with match snippets, coverage and a

@@ -62,3 +62,38 @@ func TestExecutablePathPreservesInheritedAgentAndIsIdempotent(t *testing.T) {
 		t.Fatalf("repeated startup changed PATH: %q -> %q", before, after)
 	}
 }
+
+func TestExecutablePathNeedsScriptRuntimeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	agentDirectory := filepath.Join(home, ".local", "bin")
+	runtimeDirectory := filepath.Join(home, "custom-runtime")
+	for _, directory := range []string{agentDirectory, runtimeDirectory} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, script := range map[string]string{
+		filepath.Join(agentDirectory, "npm-agent"):              "#!/usr/bin/env coslash-test-runtime\n",
+		filepath.Join(runtimeDirectory, "coslash-test-runtime"): "#!/bin/sh\nprintf runtime-ok\n",
+	} {
+		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configureExecutablePath()
+	agent, err := exec.LookPath("npm-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command(agent).Run(); err == nil {
+		t.Fatal("script started without its runtime on PATH")
+	}
+	t.Setenv("PATH", runtimeDirectory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	configureExecutablePath()
+	if output, err := exec.Command(agent).CombinedOutput(); err != nil || string(output) != "runtime-ok" {
+		t.Fatalf("explicit runtime PATH: output = %q, error = %v", output, err)
+	}
+}

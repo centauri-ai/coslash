@@ -98,6 +98,35 @@ func TestMacTerminalsStageLongCommands(t *testing.T) {
 	})
 }
 
+func TestMacTerminalsRemoveLauncherBeforeExec(t *testing.T) {
+	testMacTerminalOpeners(t, func(t *testing.T, open func(context.Context, string, string) error) {
+		t.Setenv("COSLASH_HOME", t.TempDir())
+		t.Setenv("SHELL", "/bin/bash")
+		workingDirectory := t.TempDir()
+		original := runOSAScript
+		t.Cleanup(func() { runOSAScript = original })
+		runOSAScript = func(_ context.Context, args ...string) error {
+			files, err := os.ReadDir(handoffDir())
+			if err != nil || len(files) != 1 {
+				t.Fatalf("staged launcher = %v, error = %v", files, err)
+			}
+			process := exec.Command("/bin/bash", "-c", args[len(args)-1])
+			process.Env = append(os.Environ(), "LAUNCHER_FILE="+filepath.Join(handoffDir(), files[0].Name()))
+			if output, err := process.CombinedOutput(); err != nil {
+				t.Fatalf("launcher survived until exec: %v: %s", err, output)
+			}
+			return nil
+		}
+		command := shellJoin("exec", "/bin/sh", "-c", `test ! -e "$LAUNCHER_FILE" && printf done > result`)
+		if err := open(context.Background(), workingDirectory, command); err != nil {
+			t.Fatal(err)
+		}
+		if contents, err := os.ReadFile(filepath.Join(workingDirectory, "result")); err != nil || string(contents) != "done" {
+			t.Fatalf("agent result = %q, error = %v", contents, err)
+		}
+	})
+}
+
 func TestMacTerminalsRetainDispatchedCommandAfterCancellation(t *testing.T) {
 	testMacTerminalOpeners(t, func(t *testing.T, open func(context.Context, string, string) error) {
 		t.Setenv("COSLASH_HOME", t.TempDir())
