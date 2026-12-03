@@ -174,6 +174,9 @@ func TestMacTerminalsUseFishSource(t *testing.T) {
 }
 
 func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses the macOS terminal opener")
+	}
 	home := t.TempDir()
 	parentDirectory := t.TempDir()
 	originalDirectory, err := os.Getwd()
@@ -182,6 +185,10 @@ func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(originalDirectory) })
 	if err := os.Chdir(parentDirectory); err != nil {
+		t.Fatal(err)
+	}
+	parentDirectory, err = os.Getwd()
+	if err != nil {
 		t.Fatal(err)
 	}
 	workingDirectory := "requested ' directory"

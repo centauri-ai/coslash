@@ -696,8 +696,18 @@ func TerminalWithPrompt(ctx context.Context, terminal, agent, workingDirectory, 
 		return err
 	}
 	if handoffPath != "" && runtime.GOOS != "windows" {
-		command = localHandoffScript(workingDirectory, command, handoffPath)
-		workingDirectory = "."
+		commandDirectory := workingDirectory
+		shell := filepath.Base(os.Getenv("SHELL"))
+		if runtime.GOOS == "darwin" && (shell == "csh" || shell == "tcsh") {
+			commandDirectory, err = filepath.Abs(workingDirectory)
+			if err != nil {
+				return errors.Join(err, removeHandoffFile(handoffPath))
+			}
+			workingDirectory = commandDirectory
+		} else {
+			workingDirectory = "."
+		}
+		command = localHandoffScript(commandDirectory, command, handoffPath)
 	}
 	if err := localTerminalOpener(ctx, terminal, agent, workingDirectory, command); err != nil {
 		return errors.Join(err, removeHandoffFile(handoffPath))
