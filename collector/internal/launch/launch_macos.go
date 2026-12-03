@@ -38,6 +38,27 @@ func macApplicationAvailable(ctx context.Context, name string) error {
 }
 
 func openMacTerminal(ctx context.Context, workingDirectory, command string) error {
+	return runMacTerminalScript(ctx, workingDirectory, command,
+		"-e", "on run argv",
+		"-e", `tell application "Terminal" to do script (item 1 of argv)`,
+		"-e", `tell application "Terminal" to activate`,
+		"-e", "end run",
+	)
+}
+
+func openMacITerm(ctx context.Context, workingDirectory, command string) error {
+	return runMacTerminalScript(ctx, workingDirectory, command,
+		"-e", "on run argv",
+		"-e", `tell application id "`+macITermBundleID+`"`,
+		"-e", `set newWindow to (create window with default profile)`,
+		"-e", `tell current session of newWindow to write text (item 1 of argv)`,
+		"-e", `activate`,
+		"-e", `end tell`,
+		"-e", "end run",
+	)
+}
+
+func runMacTerminalScript(ctx context.Context, workingDirectory, command string, appleScript ...string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -53,33 +74,14 @@ func openMacTerminal(ctx context.Context, workingDirectory, command string) erro
 	if filepath.Base(shell) == "fish" {
 		source = "source"
 	}
-	if err := runOSAScript(ctx,
-		"-e", "on run argv",
-		"-e", `tell application "Terminal" to do script (item 1 of argv)`,
-		"-e", `tell application "Terminal" to activate`,
-		"-e", "end run",
-		"--", source+" "+shellQuote(path)+"; rm -f "+shellQuote(path),
-	); err != nil {
+	if err := runOSAScript(ctx, append(appleScript, "--", source+" "+shellQuote(path)+"; rm -f "+shellQuote(path))...); err != nil {
 		if ctx.Err() != nil {
-			// Terminal may still run a command accepted before cancellation.
+			// The terminal may still run a command accepted before cancellation.
 			return nil
 		}
 		return errors.Join(err, removeHandoffFile(path))
 	}
 	return nil
-}
-
-func openMacITerm(ctx context.Context, workingDirectory, command string) error {
-	return runOSAScript(ctx,
-		"-e", "on run argv",
-		"-e", `tell application id "`+macITermBundleID+`"`,
-		"-e", `set newWindow to (create window with default profile)`,
-		"-e", `tell current session of newWindow to write text (item 1 of argv)`,
-		"-e", `activate`,
-		"-e", `end tell`,
-		"-e", "end run",
-		"--", terminalScript(os.Getenv("SHELL"), workingDirectory, command),
-	)
 }
 
 // terminalScript also clears the session markers in the terminal shell, which
