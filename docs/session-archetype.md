@@ -4,7 +4,7 @@
 
 The result describes recorded usage, not personality or ability. There is no best type. A different project, agent, or time window can produce a different result.
 
-<!-- Add a screenshot here using synthetic sessions. Include the replay and AMBTI card, and omit private session data and browser credentials. -->
+![AMBTI result card with its character and four dimensions, then a replay of a typical session](media/ambti.gif)
 
 ## Open AMBTI
 
@@ -34,24 +34,7 @@ Each complete type has a companion character, shown on the type card and beside 
 
 Names are shorthand for combinations of the four dimensions. Read the underlying signals before drawing conclusions from a name.
 
-| Type | Name | Working pattern |
-| --- | --- | --- |
-| ESTJ | The Executive | Coordinate an agent fleet, check the work, and drive delivery. |
-| ESTP | The Entrepreneur | Run agents in parallel, experiment through checks, and leave room to deliver. |
-| ESFJ | The Consul | Keep several agents moving toward delivery with frequent human guidance. |
-| ESFP | The Entertainer | Juggle agents, trust visible progress, and let implementation find its rhythm. |
-| ENTJ | The Commander | Direct several lines of exploration and use evidence to choose the next move. |
-| ENTP | The Debater | Explore across agents, test competing approaches, and leave the route open. |
-| ENFJ | The Protagonist | Guide an agent ensemble through ideas with a clear human point of view. |
-| ENFP | The Campaigner | Send agents into several ideas and follow promising possibilities. |
-| ISTJ | The Logistician | Work deeply with an agent, verify details, and guide delivery. |
-| ISTP | The Virtuoso | Give one agent room to build, using checks to keep the result grounded. |
-| ISFJ | The Defender | Stay close to one agent and steadily guide its work toward a useful result. |
-| ISFP | The Adventurer | Settle into a focused build and let the agent find a practical path. |
-| INTJ | The Architect | Immerse yourself in a line of work, test its foundations, and steer key choices. |
-| INTP | The Logician | Explore deeply with an agent, test ideas, and allow the design to evolve. |
-| INFJ | The Advocate | Stay immersed in the problem and guide the agent with a strong sense of direction. |
-| INFP | The Mediator | Give a focused agent room to explore and shape what comes next. |
+![The 16 AMBTI types. Analysts: INTJ The Architect, immerse yourself in a line of work, test its foundations, and steer key choices; INTP The Logician, explore deeply with an agent, test ideas, and allow the design to evolve; ENTJ The Commander, direct several lines of exploration and use evidence to choose the next move; ENTP The Debater, explore across agents, test competing approaches, and leave the route open. Diplomats: INFJ The Advocate, stay immersed in the problem and guide the agent with a strong sense of direction; INFP The Mediator, give a focused agent room to explore and shape what comes next; ENFJ The Protagonist, guide an agent ensemble through ideas with a clear human point of view; ENFP The Campaigner, send agents into several ideas and follow promising possibilities. Sentinels: ISTJ The Logistician, work deeply with an agent, verify details, and guide delivery; ISFJ The Defender, stay close to one agent and steadily guide its work toward a useful result; ESTJ The Executive, coordinate an agent fleet, check the work, and drive delivery; ESFJ The Consul, keep several agents moving toward delivery with frequent human guidance. Explorers: ISTP The Virtuoso, give one agent room to build, using checks to keep the result grounded; ISFP The Adventurer, settle into a focused build and let the agent find a practical path; ESTP The Entrepreneur, run agents in parallel, experiment through checks, and leave room to deliver; ESFP The Entertainer, juggle agents, trust visible progress, and let implementation find its rhythm.](media/ambti-characters.png)
 
 If any dimension is unavailable, the card is named **Still taking shape** instead.
 

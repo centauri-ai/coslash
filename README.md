@@ -40,6 +40,14 @@ and decisions. Search runs locally without a model or API key.
 
 **Early preview:** macOS, Linux (amd64 and arm64), and Windows 11 amd64. Agent capabilities vary by platform. See the [support table](docs/install.md#supported-agents-and-platforms) for desktop, CLI, and SSH support, including resume limitations.
 
+## AMBTI: how you work with agents
+
+AMBTI (Agent Management Behavior Type Indicator) turns patterns in your coding-agent history into a four-letter type. Expand a letter to see which measurements put you there, or replay a composite of your typical session.
+
+![AMBTI result card with its character and four dimensions, then a replay of a typical session](docs/media/ambti.gif)
+
+To see yours, install coSlash Local and open AMBTI once it has parsed five sessions. Scoring runs on your machine with no model calls or uploads. See [how each dimension is calculated](docs/session-archetype.md).
+
 ## Get started
 
 coSlash needs no account, Go, or Node installation.
