@@ -19,6 +19,12 @@ resume work with context.
 
 coSlash is free and open source under the [MIT license](LICENSE).
 
+```sh
+curl -fsSL https://coslash.io/install.sh | bash
+```
+
+That is the macOS and Linux install; Windows and Homebrew are under [Get started](#get-started). Once coSlash has parsed five sessions, open [AMBTI](#ambti-how-you-work-with-agents) to see how you work with agents.
+
 Search session content across all time in the app, or run
 `coslash search "why did we choose the merge queue"` for ranked sessions
 and decisions. Search runs locally without a model or API key.
@@ -56,6 +62,12 @@ coSlash needs no account, Go, or Node installation.
 
 ```sh
 curl -fsSL https://coslash.io/install.sh | bash
+```
+
+**macOS (Homebrew)**
+
+```sh
+brew install centauri-ai/tap/coslash
 ```
 
 **Windows**
