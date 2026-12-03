@@ -98,6 +98,13 @@ agent owned by another installation or data home, and any existing URL handler.
 Dev builds, branch builds, and custom data homes never install the shared login
 agent, even through `coslash service install`. A custom `COSLASH_HOME` skips URL
 registration and keeps separate Hub credentials.
+
+macOS background and URL-handler starts do not read shell profiles. Local keeps
+inherited `PATH` entries first and adds `~/.local/bin`, `~/.opencode/bin`,
+`~/.grok/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` so standard agent CLI
+installs remain available. For CLIs or their runtimes installed elsewhere, set
+`PATH` in the login agent's `EnvironmentVariables`.
+
 Closing the browser does not stop the sync worker. The macOS login agent restarts
 Local if its process exits. On Windows, pairing adds the executable to the
 current user's Run key without `COSLASH_HOME`; for a custom home, this starts
