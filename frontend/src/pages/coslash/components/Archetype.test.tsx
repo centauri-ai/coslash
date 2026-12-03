@@ -459,7 +459,9 @@ it('copies the card quote and score summary with the selected scope and exact at
   expect(markdown).not.toContain('double weight');
   expect(markdown).not.toContain('Usage patterns');
   expect(markdown).toContain(`Codex · ${group.sessions} sessions`);
-  expect(markdown.split('\n').at(-1)).toBe('Measured by [coSlash (open-source)](https://coslash.io/local/)');
+  expect(markdown.split('\n').at(-1)).toBe(
+    'Measured by [coSlash (open-source)](https://github.com/centauri-ai/coslash)',
+  );
   await act(async () => resolve());
   expect(screen.getByRole('status').textContent).toBe('Copied to clipboard');
   expect(button.disabled).toBe(false);

@@ -234,7 +234,7 @@ export function archetypeMarkdown(group: ArchetypeGroup, label = 'All agents'): 
     '',
     ...axes,
     '',
-    'Measured by [coSlash (open-source)](https://coslash.io/local/)',
+    'Measured by [coSlash (open-source)](https://github.com/centauri-ai/coslash)',
   ].join('\n');
 }
 
