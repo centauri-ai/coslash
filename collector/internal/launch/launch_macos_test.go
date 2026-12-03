@@ -173,6 +173,38 @@ func TestMacTerminalsUseFishSource(t *testing.T) {
 	})
 }
 
+func TestMacCShellLaunchChangesInteractiveDirectory(t *testing.T) {
+	home := t.TempDir()
+	workingDirectory := filepath.Join(t.TempDir(), "requested ' directory")
+	if err := os.Mkdir(workingDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cwdPath := filepath.Join(home, "cwd")
+	t.Setenv("COSLASH_HOME", home)
+	t.Setenv("SHELL", "/bin/csh")
+	original := runOSAScript
+	t.Cleanup(func() { runOSAScript = original })
+	runOSAScript = func(_ context.Context, args ...string) error {
+		line := args[len(args)-1]
+		prefix := "cd " + shellQuote(workingDirectory) + "; /bin/sh "
+		if !strings.HasPrefix(line, prefix) {
+			t.Fatalf("csh Terminal command = %q, want prefix %q", line, prefix)
+		}
+		output, err := exec.Command("/bin/sh", "-c", line+"; pwd > "+shellQuote(cwdPath)).CombinedOutput()
+		if err != nil {
+			t.Fatalf("csh launcher command failed: %v: %s", err, output)
+		}
+		return nil
+	}
+	if err := openMacTerminal(context.Background(), workingDirectory, "true"); err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := os.ReadFile(cwdPath)
+	if err != nil || strings.TrimSpace(string(cwd)) != workingDirectory {
+		t.Fatalf("interactive shell cwd = %q, error = %v", cwd, err)
+	}
+}
+
 func TestMacTerminalsRemoveStagedCommandOnLaunchFailure(t *testing.T) {
 	testMacTerminalOpeners(t, func(t *testing.T, open func(context.Context, string, string) error) {
 		home := t.TempDir()

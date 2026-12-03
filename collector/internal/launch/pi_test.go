@@ -66,8 +66,16 @@ func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
 	testMacTerminalOpeners(t, func(t *testing.T, open func(context.Context, string, string) error) {
 		for _, shell := range []string{"/bin/csh", "/bin/tcsh"} {
 			t.Run(filepath.Base(shell), func(t *testing.T) {
+				if _, err := exec.LookPath(shell); err != nil {
+					t.Skipf("%s is unavailable: %v", shell, err)
+				}
 				t.Setenv("SHELL", shell)
 				capture := fakePi(t)
+				workingDirectory := filepath.Join(t.TempDir(), "requested ' directory")
+				if err := os.Mkdir(workingDirectory, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				cwdPath := filepath.Join(t.TempDir(), "cwd")
 				originalOpen, originalScript := localTerminalOpener, runOSAScript
 				t.Cleanup(func() { localTerminalOpener, runOSAScript = originalOpen, originalScript })
 				localTerminalOpener = func(ctx context.Context, _, _, directory, command string) error {
@@ -75,17 +83,21 @@ func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
 				}
 				runOSAScript = func(_ context.Context, args ...string) error {
 					line := args[len(args)-1]
-					if !strings.HasPrefix(line, "/bin/sh ") || len(line) >= 1024 {
+					prefix := "cd " + shellQuote(workingDirectory) + "; /bin/sh "
+					if !strings.HasPrefix(line, prefix) || len(line) >= 1024 {
 						t.Fatalf("unsafe csh launcher: %q", line)
 					}
-					if output, err := exec.Command("/bin/sh", "-c", line).CombinedOutput(); err != nil {
+					if output, err := exec.Command(shell, "-c", line+"; pwd > "+shellQuote(cwdPath)).CombinedOutput(); err != nil {
 						t.Fatalf("csh handoff payload failed: %v: %s", err, output)
 					}
 					return nil
 				}
 				notes := strings.Repeat("private notes ", 100)
-				if err := Terminal(t.Context(), "iterm2", vendors.AgentPi, t.TempDir(), "", NewSession, notes); err != nil {
+				if err := Terminal(t.Context(), "iterm2", vendors.AgentPi, workingDirectory, "", NewSession, notes); err != nil {
 					t.Fatal(err)
+				}
+				if cwd, err := os.ReadFile(cwdPath); err != nil || strings.TrimSpace(string(cwd)) != workingDirectory {
+					t.Fatalf("csh working directory = %q, error = %v", cwd, err)
 				}
 				if contents, err := os.ReadFile(capture + ".notes"); err != nil || string(contents) != handoffPreamble+notes {
 					t.Fatalf("handoff notes = %q, error = %v", contents, err)
