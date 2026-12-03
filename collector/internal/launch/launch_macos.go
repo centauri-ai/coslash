@@ -66,15 +66,22 @@ func runMacTerminalScript(ctx context.Context, workingDirectory, command string,
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	path, err := writeHandoffFile(terminalScript(shell, workingDirectory, command) + "\n")
+	source := "."
+	switch filepath.Base(shell) {
+	case "fish":
+		source = "source"
+	case "csh", "tcsh":
+		shell, source = "/bin/sh", "/bin/sh"
+	}
+	path, err := writeHandoffFile("")
 	if err != nil {
 		return err
 	}
-	source := "."
-	if filepath.Base(shell) == "fish" {
-		source = "source"
+	script := "rm -f " + shellQuote(path) + "\n" + terminalScript(shell, workingDirectory, command) + "\n"
+	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
+		return errors.Join(fmt.Errorf("launch: staging terminal script: %w", err), removeHandoffFile(path))
 	}
-	if err := runOSAScript(ctx, append(appleScript, "--", source+" "+shellQuote(path)+"; rm -f "+shellQuote(path))...); err != nil {
+	if err := runOSAScript(ctx, append(appleScript, "--", source+" "+shellQuote(path))...); err != nil {
 		if ctx.Err() != nil {
 			// The terminal may still run a command accepted before cancellation.
 			return nil

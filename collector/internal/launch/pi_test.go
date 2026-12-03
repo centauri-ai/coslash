@@ -62,6 +62,42 @@ func TestPiResumeExactQuotedPath(t *testing.T) {
 	}
 }
 
+func TestMacTerminalsRunCShellHandoffThroughPOSIXShell(t *testing.T) {
+	testMacTerminalOpeners(t, func(t *testing.T, open func(context.Context, string, string) error) {
+		for _, shell := range []string{"/bin/csh", "/bin/tcsh"} {
+			t.Run(filepath.Base(shell), func(t *testing.T) {
+				t.Setenv("SHELL", shell)
+				capture := fakePi(t)
+				originalOpen, originalScript := localTerminalOpener, runOSAScript
+				t.Cleanup(func() { localTerminalOpener, runOSAScript = originalOpen, originalScript })
+				localTerminalOpener = func(ctx context.Context, _, _, directory, command string) error {
+					return open(ctx, directory, command)
+				}
+				runOSAScript = func(_ context.Context, args ...string) error {
+					line := args[len(args)-1]
+					if !strings.HasPrefix(line, "/bin/sh ") || len(line) >= 1024 {
+						t.Fatalf("unsafe csh launcher: %q", line)
+					}
+					if output, err := exec.Command("/bin/sh", "-c", line).CombinedOutput(); err != nil {
+						t.Fatalf("csh handoff payload failed: %v: %s", err, output)
+					}
+					return nil
+				}
+				notes := strings.Repeat("private notes ", 100)
+				if err := Terminal(t.Context(), "iterm2", vendors.AgentPi, t.TempDir(), "", NewSession, notes); err != nil {
+					t.Fatal(err)
+				}
+				if contents, err := os.ReadFile(capture + ".notes"); err != nil || string(contents) != handoffPreamble+notes {
+					t.Fatalf("handoff notes = %q, error = %v", contents, err)
+				}
+				if files, err := os.ReadDir(handoffDir()); err != nil || len(files) != 0 {
+					t.Fatalf("handoff cleanup = %v, error = %v", files, err)
+				}
+			})
+		}
+	})
+}
+
 func TestPiHandoffPrivateGuardCleanup(t *testing.T) {
 	capture := fakePi(t)
 	prefix := "quote ' dollar $ backtick `\n"

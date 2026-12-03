@@ -102,7 +102,9 @@ macOS background and URL-handler starts do not read shell profiles. Local keeps
 inherited `PATH` entries first and adds `~/.local/bin`, `~/.opencode/bin`,
 `~/.grok/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` so standard agent CLI
 installs remain available. For CLIs or their runtimes installed elsewhere, set
-`PATH` in the login agent's `EnvironmentVariables`.
+`PATH` in the login agent's `EnvironmentVariables`. An npm-installed CLI also
+needs its Node runtime on that path; for nvm, include the selected Node version's
+`bin` directory. Reapply this setting if you remove and recreate the login agent.
 
 Closing the browser does not stop the sync worker. The macOS login agent restarts
 Local if its process exits. On Windows, pairing adds the executable to the
