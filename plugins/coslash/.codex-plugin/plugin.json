@@ -1,5 +1,6 @@
 {
   "name": "coslash",
+  "version": "0.5.3",
   "description": "Find local coSlash sessions and handoffs, launch agents and reviews from them, and use coSlash Hub.",
   "author": {
     "name": "Centauri AI",
@@ -17,6 +18,7 @@
     "longDescription": "Find local agent sessions, produce canonical handoffs, launch agents and reviews from them, and read your coSlash Hub sessions, teams, and pull requests.",
     "developerName": "Centauri AI",
     "category": "Productivity",
+    "composerIcon": "./assets/icon.svg",
     "capabilities": ["Interactive"],
     "defaultPrompt": ["Find my recent coSlash sessions."],
     "websiteURL": "https://github.com/centauri-ai/coslash"
