@@ -20,10 +20,11 @@ resume work with context.
 coSlash is free and open source under the [MIT license](LICENSE).
 
 ```sh
-curl -fsSL https://coslash.io/install.sh | bash
+brew install centauri-ai/tap/coslash && coslash
+# or on macOS / Linux: curl -fsSL https://coslash.io/install.sh | bash
 ```
 
-That is the macOS and Linux install; Windows and Homebrew are under [Get started](#get-started). Once coSlash has parsed five sessions, open [AMBTI](#ambti-how-you-work-with-agents) to see how you work with agents.
+Windows and server setup are under [Get started](#get-started). Already use Claude Code, Codex, Cursor, OpenCode, or Pi? coSlash reads your existing local transcripts on first launch—five parsed sessions unlock [AMBTI](#ambti-how-you-work-with-agents) with no model calls or uploads.
 
 Search session content across all time in the app, or run
 `coslash search "why did we choose the merge queue"` for ranked sessions
@@ -52,7 +53,7 @@ AMBTI (Agent Management Behavior Type Indicator) turns patterns in your coding-a
 
 ![AMBTI result card with its character and four dimensions, then a replay of a typical session](docs/media/ambti.gif)
 
-To see yours, install coSlash Local and open AMBTI once it has parsed five sessions. Scoring runs on your machine with no model calls or uploads. See [how each dimension is calculated](docs/session-archetype.md).
+Already have sessions from a supported agent? Install coSlash Local and open AMBTI—it reads your existing local transcripts on first launch (five parsed sessions unlock your type, with no model calls or uploads). See [how each dimension is calculated](docs/session-archetype.md), or share your four-letter type in [Discussions](https://github.com/centauri-ai/coslash/discussions/699).
 
 ## Get started
 
@@ -67,7 +68,7 @@ curl -fsSL https://coslash.io/install.sh | bash
 **macOS (Homebrew)**
 
 ```sh
-brew install centauri-ai/tap/coslash
+brew install centauri-ai/tap/coslash && coslash
 ```
 
 **Windows**
@@ -76,9 +77,9 @@ brew install centauri-ai/tap/coslash
 irm https://coslash.io/install.ps1 | iex
 ```
 
-After installation, run the startup command the installer prints.
+After the script installer finishes, run the startup command it prints (`coslash` on macOS and Linux).
 coSlash opens its local UI in your browser.
-See the [installation guide](docs/install.md) for Homebrew, headless servers, and updates.
+See the [installation guide](docs/install.md) for headless servers, release archives, and updates.
 
 coSlash needs at least one session from a supported agent.
 If no sessions appear, take one turn in an agent inside a repository,
@@ -140,4 +141,4 @@ local storage, and removal controls.
 
 Bug reports are welcome through [Issues](https://github.com/centauri-ai/coslash/issues).
 Redact transcripts, prompts, and private paths before posting.
-Unsolicited pull requests are not accepted. See [Contributing](CONTRIBUTING.md) for the project policy.
+See [Contributing](CONTRIBUTING.md) for source builds and the contribution policy. If AMBTI or session search surprised you, give the repository a ⭐ and share your four-letter type in [Discussions](https://github.com/centauri-ai/coslash/discussions/699).
