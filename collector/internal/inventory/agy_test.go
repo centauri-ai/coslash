@@ -423,6 +423,40 @@ func TestAgyInventoryScan500IsFast(t *testing.T) {
 	}
 }
 
+func TestAgyInventoryDiscoversDesktopStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("AGY_HOME", "")
+
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	stamp := now.Add(-time.Hour)
+	createAgyTestDB(t, filepath.Join(desktopRoot, "conversation_summaries.db"), []agyTestRow{
+		{id: "desktop-1", title: "Desktop Session", lastModified: stamp.Unix()},
+	})
+	desktopTranscript := writeAgyTranscript(t, desktopRoot, "desktop-1", "{\"step_index\":0,\"type\":\"USER_INPUT\"}\n", stamp)
+
+	snapshot, err := Scan(context.Background(), Options{Home: home, OpenCodeDB: filepath.Join(home, "none.db"), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range snapshot.Missing {
+		if m == vendors.AgentAgy {
+			t.Fatalf("expected agy not to be missing when desktop store exists: %+v", snapshot.Missing)
+		}
+	}
+	found := false
+	for _, f := range snapshot.Files {
+		if f.Agent == vendors.AgentAgy && f.Path == desktopTranscript && f.Session && f.FamilyID == "desktop-1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("desktop transcript %q not found in inventory files: %+v", desktopTranscript, snapshot.Files)
+	}
+}
+
 func BenchmarkAgyInventoryScan500(b *testing.B) {
 	home, missingDB := setup500AgyStore(b)
 	opts := Options{Home: home, OpenCodeDB: missingDB, Now: now}

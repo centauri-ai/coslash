@@ -10,6 +10,12 @@ import (
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 )
 
+const (
+	// EntrypointDesktop is the entrypoint reported for sessions from the
+	// Antigravity Desktop store (~/.gemini/antigravity).
+	EntrypointDesktop = "agy-desktop"
+)
+
 // Root returns the Antigravity CLI store directory: $AGY_HOME when set,
 // otherwise <home>/.gemini/antigravity-cli.
 func Root() (string, error) {
@@ -33,6 +39,53 @@ func RootForHome(home string) string {
 		return ""
 	}
 	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+// DesktopRootForHome returns the Antigravity Desktop store directory for a given user home.
+func DesktopRootForHome(home string) string {
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "antigravity")
+}
+
+// Roots returns all Antigravity store directories to scan. When $AGY_HOME is set,
+// only that override directory is returned; otherwise both CLI (~/.gemini/antigravity-cli)
+// and Desktop (~/.gemini/antigravity) stores are returned.
+func Roots() ([]string, error) {
+	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
+		return []string{filepath.Clean(override)}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return RootsForHome(home), nil
+}
+
+// RootsForHome returns all Antigravity store directories for a given user home,
+// honoring $AGY_HOME when set.
+func RootsForHome(home string) []string {
+	if override := strings.TrimSpace(os.Getenv("AGY_HOME")); override != "" {
+		return []string{filepath.Clean(override)}
+	}
+	if home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, ".gemini", "antigravity-cli"),
+		filepath.Join(home, ".gemini", "antigravity"),
+	}
+}
+
+func entrypointForRoot(root string) string {
+	if strings.TrimSpace(os.Getenv("AGY_HOME")) != "" {
+		return vendors.AgentAgy
+	}
+	if filepath.Base(filepath.Clean(root)) == "antigravity" {
+		return EntrypointDesktop
+	}
+	return vendors.AgentAgy
 }
 
 // IndexDBPath returns the path to conversation_summaries.db under root.

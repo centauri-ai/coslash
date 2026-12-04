@@ -69,7 +69,7 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 	if handle.Source != vendors.LocalReadSource {
 		return nil, captureFailure(sessionbackupv1.ProblemUnsupported, "", false)
 	}
-	frozenFamily, err := freezeAgyFamily(ctx, staging, agy.RootForHome(handle.Home), selection.SessionID, manager.afterRawCopy)
+	frozenFamily, err := freezeAgyFamilyFromRoots(ctx, staging, agy.RootsForHome(handle.Home), selection.SessionID, manager.afterRawCopy)
 	if err != nil {
 		return nil, err
 	}
@@ -165,18 +165,57 @@ func (manager *Manager) captureAgy(ctx context.Context, staging string, selectio
 	return &Prepared{BundleID: frozenManifest.CompleteBackupSHA256, Selection: selection, Manifest: frozenManifest, Coverage: coverage(frozenManifest)}, nil
 }
 
-func freezeAgyFamily(ctx context.Context, staging, agyRoot, sessionID string, afterRawCopy func()) (*frozenAgyFamily, error) {
+func isSourceMissing(err error) bool {
+	var ce *captureError
+	return errors.As(err, &ce) && ce.sourceMissing
+}
+
+func freezeAgyFamilyFromRoots(ctx context.Context, staging string, agyRoots []string, sessionID string, afterRawCopy func()) (*frozenAgyFamily, error) {
 	if !agy.IsSafeID(sessionID) {
 		return nil, captureFailure(sessionbackupv1.ProblemInvalid, "", false)
 	}
-	resolvedRoot, err := resolveAgyRoot(agyRoot)
-	if err != nil {
-		return nil, err
+	var (
+		resolvedRoot   string
+		members        map[string]agyRawMember
+		ids            []string
+		lastMissingErr error
+	)
+	for _, root := range agyRoots {
+		candidateRoot, err := resolveAgyRoot(root)
+		if err != nil {
+			if isSourceMissing(err) {
+				lastMissingErr = err
+				continue
+			}
+			return nil, err
+		}
+		candidateMembers, candidateIDs, err := loadAgyFamilyMembers(ctx, candidateRoot, sessionID)
+		if err != nil {
+			if isSourceMissing(err) {
+				lastMissingErr = err
+				continue
+			}
+			return nil, err
+		}
+		resolvedRoot = candidateRoot
+		members = candidateMembers
+		ids = candidateIDs
+		break
 	}
-	members, ids, err := loadAgyFamilyMembers(ctx, resolvedRoot, sessionID)
-	if err != nil {
-		return nil, err
+	if resolvedRoot == "" {
+		if lastMissingErr != nil {
+			return nil, lastMissingErr
+		}
+		return nil, sourceMissing(sessionbackupv1.KindRawTranscript)
 	}
+	return freezeResolvedAgyFamily(ctx, staging, resolvedRoot, sessionID, members, ids, afterRawCopy)
+}
+
+func freezeAgyFamily(ctx context.Context, staging, agyRoot, sessionID string, afterRawCopy func()) (*frozenAgyFamily, error) {
+	return freezeAgyFamilyFromRoots(ctx, staging, []string{agyRoot}, sessionID, afterRawCopy)
+}
+
+func freezeResolvedAgyFamily(ctx context.Context, staging, resolvedRoot, sessionID string, members map[string]agyRawMember, ids []string, afterRawCopy func()) (*frozenAgyFamily, error) {
 	if len(ids) > sessionbackupv1.MaxMembers || 4*len(ids) > sessionbackupv1.MaxArtifacts {
 		return nil, captureTooLarge("")
 	}

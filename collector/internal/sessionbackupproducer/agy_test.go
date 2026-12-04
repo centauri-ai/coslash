@@ -139,6 +139,29 @@ func TestAgyBackupProducerRejectsSSHAndHandlesMissingAndNonRoot(t *testing.T) {
 	}
 }
 
+func TestFreezeAgyFamilyFromDesktopStore(t *testing.T) {
+	home, cliRoot, _, _, _ := setupAgyBackupFixture(t)
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.Rename(cliRoot, desktopRoot); err != nil {
+		t.Fatal(err)
+	}
+
+	staging := t.TempDir()
+	frozen, err := freezeAgyFamilyFromRoots(
+		context.Background(),
+		staging,
+		[]string{cliRoot, desktopRoot},
+		"root-id",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("freezeAgyFamilyFromRoots(desktop) error: %v", err)
+	}
+	if len(frozen.ids) != 2 || frozen.ids[0] != "root-id" || frozen.ids[1] != "child-id" {
+		t.Fatalf("frozen ids = %v, want [root-id child-id]", frozen.ids)
+	}
+}
+
 func TestFreezeAgyFamilyAllowlistAndMutationStability(t *testing.T) {
 	_, agyRoot, dbPath, rootTranscript, childTranscript := setupAgyBackupFixture(t)
 	convDB := filepath.Join(agyRoot, "conversations", "root-id.db")

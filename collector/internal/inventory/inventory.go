@@ -237,7 +237,7 @@ func Scan(ctx context.Context, opts Options) (*Snapshot, error) {
 	}
 	snapshot.Files = append(snapshot.Files, dbFiles...)
 
-	agyFiles, agyMissing, agySkipped, err := scanAgy(ctx, AgyRoot(home), tracker)
+	agyFiles, agyMissing, agySkipped, err := scanAgyRoots(ctx, agy.RootsForHome(home), tracker)
 	if err != nil {
 		return nil, err
 	}
@@ -397,6 +397,29 @@ func statDatabase(path string) ([]File, bool) {
 		files = append(files, File{Agent: vendors.AgentOpenCode, Path: path + "-wal", Size: wal.Size(), ModTimeMs: wal.ModTime().UnixMilli(), FamilyID: "database"})
 	}
 	return files, false
+}
+
+func scanAgyRoots(ctx context.Context, roots []string, tracker *Tracker) ([]File, bool, int, error) {
+	if len(roots) == 0 {
+		return nil, true, 0, nil
+	}
+	var (
+		allFiles   []File
+		allSkipped int
+		foundAny   bool
+	)
+	for _, root := range roots {
+		files, missing, skipped, err := scanAgy(ctx, root, tracker)
+		if err != nil {
+			return nil, false, allSkipped, err
+		}
+		if !missing {
+			foundAny = true
+		}
+		allSkipped += skipped
+		allFiles = append(allFiles, files...)
+	}
+	return allFiles, !foundAny, allSkipped, nil
 }
 
 func scanAgy(ctx context.Context, agyRoot string, tracker *Tracker) ([]File, bool, int, error) {
