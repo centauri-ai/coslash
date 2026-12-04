@@ -24,7 +24,7 @@ brew install centauri-ai/tap/coslash && coslash
 # or on macOS / Linux: curl -fsSL https://coslash.io/install.sh | bash
 ```
 
-Windows and server setup are under [Get started](#get-started). Already use Claude Code, Codex, Cursor, OpenCode, or Pi? coSlash reads your existing local transcripts on first launch—five parsed sessions unlock [AMBTI](#ambti-how-you-work-with-agents) with no model calls or uploads.
+Windows and server setup are under [Get started](#get-started). Already use Claude Code, Codex, Cursor, OpenCode, or Pi? coSlash reads your existing local transcripts on first launch—five parsed sessions unlock the [AMBTI page](#ambti-how-you-work-with-agents), though sessions excluded from scoring (such as quick sessions) may leave no type available, with no model calls or uploads.
 
 Search session content across all time in the app, or run
 `coslash search "why did we choose the merge queue"` for ranked sessions
@@ -53,7 +53,7 @@ AMBTI (Agent Management Behavior Type Indicator) turns patterns in your coding-a
 
 ![AMBTI result card with its character and four dimensions, then a replay of a typical session](docs/media/ambti.gif)
 
-Already have sessions from a supported agent? Install coSlash Local and open AMBTI—it reads your existing local transcripts on first launch (five parsed sessions unlock your type, with no model calls or uploads). See [how each dimension is calculated](docs/session-archetype.md), or share your four-letter type in [Discussions](https://github.com/centauri-ai/coslash/discussions/699).
+Already have sessions from a supported agent? Install coSlash Local and open AMBTI—it reads your existing local transcripts on first launch (five parsed sessions unlock the page, though sessions excluded from scoring, such as quick sessions, may leave no type available, with no model calls or uploads). See [how each dimension is calculated](docs/session-archetype.md), or share your four-letter type in [Discussions](https://github.com/centauri-ai/coslash/discussions/699).
 
 ## Get started
 
