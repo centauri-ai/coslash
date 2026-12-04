@@ -212,8 +212,8 @@ func TestAsmRescanOpensZeroTranscripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantFP := fmt.Sprintf("%s:%d:%d:%s", first[0].Session.ID, info.Size(), info.ModTime().UnixNano(), ParserVersion)
-	if gotFP := transcriptFingerprint(first[0].Session.ID, info); gotFP != wantFP {
+	wantFP := fmt.Sprintf("%s:%s:%d:%d:%s", first[0].Session.ID, tPath, info.Size(), info.ModTime().UnixNano(), ParserVersion)
+	if gotFP := transcriptFingerprint(first[0].Session.ID, tPath, info); gotFP != wantFP {
 		t.Fatalf("fingerprint = %q, want %q", gotFP, wantFP)
 	}
 }
@@ -834,6 +834,86 @@ func TestAsmCollectSinceSkipsOldFamiliesBeforeParsing(t *testing.T) {
 	}
 	if got := counter.transcriptOpens.Load(); got != 1 {
 		t.Fatalf("transcriptOpens = %d, want 1 (old family skipped before parsing)", got)
+	}
+}
+
+func TestAsmCollectSinceKeepsCLIAsCanonicalDuplicate(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	cliRoot := storeDir(home)
+	dbPath := indexDBPath(cliRoot)
+	oldTime := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
+	asmInsertFullRow(t, dbPath, "shared-conv", "Shared", "", "", "", "2026-11-20 00:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, cliRoot, "shared-conv", `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-20T00:00:00Z","content":"<USER_REQUEST>\nCLI copy\n</USER_REQUEST>"}`+"\n", oldTime)
+
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.MkdirAll(desktopRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(indexDBPath(desktopRoot), db, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asmWriteTranscript(t, desktopRoot, "shared-conv", `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T05:00:00Z","content":"<USER_REQUEST>\nWEB copy\n</USER_REQUEST>"}`+"\n", newTime)
+
+	since := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC).UnixMilli()
+	parsed, _, err := Collect(context.Background(), since)
+	if err != nil {
+		t.Fatalf("Collect(since): %v", err)
+	}
+	if len(parsed) != 0 {
+		t.Fatalf("Collect(since) = %+v, want no session because the canonical CLI copy is old", parsed)
+	}
+}
+
+func TestAsmParseCacheSeparatesAntigravityStores(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	cliRoot := storeDir(home)
+	stamp := time.Date(2026, 11, 30, 19, 45, 2, 0, time.UTC)
+	asmInsertFullRow(t, indexDBPath(cliRoot), "shared-conv", "", "", "", "", "2026-11-30 19:45:02+00:00", 0, 0)
+	asmWriteTranscript(t, cliRoot, "shared-conv", `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-30T19:45:02Z","content":"<USER_REQUEST>\nCLI copy\n</USER_REQUEST>"}`+"\n", stamp)
+	cache := newAsmMemCache()
+	vendors.SetParseCache(cache)
+	t.Cleanup(func() { vendors.SetParseCache(nil) })
+
+	first, _, err := Collect(context.Background(), 0)
+	if err != nil || len(first) != 1 || first[0].Name != "CLI copy" {
+		t.Fatalf("Collect(CLI) = %+v, err=%v", first, err)
+	}
+	cliPath := transcriptPath(cliRoot, "shared-conv")
+	cliInfo, err := os.Stat(cliPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.Rename(cliRoot, desktopRoot); err != nil {
+		t.Fatal(err)
+	}
+	desktopInfo, err := os.Stat(transcriptPath(desktopRoot, "shared-conv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcriptPath(desktopRoot, "shared-conv"), []byte(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-30T19:45:02Z","content":"<USER_REQUEST>\nWEB copy\n</USER_REQUEST>"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(transcriptPath(desktopRoot, "shared-conv"), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	desktopInfo, err = os.Stat(transcriptPath(desktopRoot, "shared-conv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cliInfo.Size() != desktopInfo.Size() || !cliInfo.ModTime().Equal(desktopInfo.ModTime()) {
+		t.Fatalf("transcript stat differs: CLI=%d/%s desktop=%d/%s", cliInfo.Size(), cliInfo.ModTime(), desktopInfo.Size(), desktopInfo.ModTime())
+	}
+	second, _, err := Collect(context.Background(), 0)
+	if err != nil || len(second) != 1 || second[0].Name != "WEB copy" {
+		t.Fatalf("Collect(Desktop) = %+v, err=%v", second, err)
 	}
 }
 

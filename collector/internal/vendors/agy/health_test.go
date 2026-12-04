@@ -151,3 +151,21 @@ func TestHealthDesktopOnlyAndCombinedStores(t *testing.T) {
 		t.Errorf("Health(combined) Entries=%d Sessions=%d, want 3 and 2", combined.Entries, combined.Sessions)
 	}
 }
+
+func TestHealthCountsOverlappingSessionOnce(t *testing.T) {
+	home := copyScenario(t, "v153-simple")
+	desktopSrc := copyScenario(t, "v153-simple")
+	desktopDir := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.Rename(filepath.Join(desktopSrc, ".gemini", "antigravity-cli"), desktopDir); err != nil {
+		t.Fatal(err)
+	}
+	idxSetHome(t, home)
+
+	got := Health(t.Context())
+	if got.Err != nil || got.Missing {
+		t.Fatalf("Health() = %+v", got)
+	}
+	if got.Entries != 2 || got.Sessions != 1 {
+		t.Fatalf("Health() Entries=%d Sessions=%d, want 2 entries and 1 session", got.Entries, got.Sessions)
+	}
+}

@@ -64,6 +64,9 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 				return nil, metadata, err
 			}
 			if since > 0 && !fam.LatestModified.IsZero() && fam.LatestModified.UnixMilli() < since && !isFamilyLive(root, fam, now) {
+				for _, memberID := range fam.MemberIDs {
+					seen[memberID] = true
+				}
 				continue
 			}
 			members, famLive, famLatestMs, err := loadFamilyMembers(ctx, root, fam, metadata, now)
@@ -73,14 +76,18 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 			if len(members) == 0 {
 				continue
 			}
-			if since > 0 && !famLive && famLatestMs < since {
-				continue
-			}
+			unique := make([]*parsedMember, 0, len(members))
 			for _, m := range members {
 				if seen[m.parsed.Session.ID] {
 					continue
 				}
 				seen[m.parsed.Session.ID] = true
+				unique = append(unique, m)
+			}
+			if since > 0 && !famLive && famLatestMs < since {
+				continue
+			}
+			for _, m := range unique {
 				parsed = append(parsed, m.parsed)
 			}
 		}
@@ -232,7 +239,7 @@ func parseConversation(
 	metadata *vendors.SessionMetadata,
 ) (*parsedMember, bool, bool) {
 	tPath := transcriptPath(root, row.ID)
-	key := transcriptCacheKey(row.ID, info)
+	key := transcriptCacheKey(row.ID, tPath, info)
 
 	if cached, extra, ok := lookupCachedConversation(key); ok {
 		live := isConversationLive(root, row, info, extra.LastAt, now)
