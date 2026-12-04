@@ -50,8 +50,10 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 	now := time.Now()
 	parsed := make([]*vendors.ParsedSession, 0)
 	seen := make(map[string]bool)
+	familySets := make([][]Family, len(roots))
+	remainingCopies := make(map[string]int)
 
-	for _, root := range roots {
+	for i, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, metadata, err
 		}
@@ -59,13 +61,45 @@ func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendo
 		if err != nil {
 			return nil, metadata, err
 		}
+		familySets[i] = families
+		for _, fam := range families {
+			for _, memberID := range fam.MemberIDs {
+				remainingCopies[memberID]++
+			}
+		}
+	}
+
+	for i, root := range roots {
+		families := familySets[i]
+		for _, fam := range families {
+			for _, memberID := range fam.MemberIDs {
+				remainingCopies[memberID]--
+			}
+		}
 		for _, fam := range families {
 			if err := ctx.Err(); err != nil {
 				return nil, metadata, err
 			}
 			if since > 0 && !fam.LatestModified.IsZero() && fam.LatestModified.UnixMilli() < since && !isFamilyLive(root, fam, now) {
+				hasLaterCopy := false
 				for _, memberID := range fam.MemberIDs {
-					seen[memberID] = true
+					if remainingCopies[memberID] > 0 {
+						hasLaterCopy = true
+						break
+					}
+				}
+				if !hasLaterCopy {
+					for _, memberID := range fam.MemberIDs {
+						seen[memberID] = true
+					}
+					continue
+				}
+				members, _, _, err := loadFamilyMembers(ctx, root, fam, vendors.EmptySessionMetadata(), now)
+				if err != nil {
+					return nil, metadata, err
+				}
+				for _, member := range members {
+					seen[member.parsed.Session.ID] = true
 				}
 				continue
 			}

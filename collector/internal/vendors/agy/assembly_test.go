@@ -50,6 +50,18 @@ type asmCountingReadSource struct {
 	convDBOpens     atomic.Int64
 }
 
+type asmFailingOpenReadSource struct {
+	vendors.ReadSource
+	failPath string
+}
+
+func (s *asmFailingOpenReadSource) Open(path string) (io.ReadCloser, error) {
+	if filepath.Clean(path) == filepath.Clean(s.failPath) {
+		return nil, fs.ErrPermission
+	}
+	return s.ReadSource.Open(path)
+}
+
 func (s *asmCountingReadSource) Stat(path string) (fs.FileInfo, error) {
 	return s.base.Stat(path)
 }
@@ -867,6 +879,43 @@ func TestAsmCollectSinceKeepsCLIAsCanonicalDuplicate(t *testing.T) {
 	}
 	if len(parsed) != 0 {
 		t.Fatalf("Collect(since) = %+v, want no session because the canonical CLI copy is old", parsed)
+	}
+}
+
+func TestAsmCollectSinceFallsBackWhenCLITranscriptCannotOpen(t *testing.T) {
+	home := asmBuildSyntheticStore(t, 0)
+	idxSetHome(t, home)
+	cliRoot := storeDir(home)
+	oldTime := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
+	asmInsertFullRow(t, indexDBPath(cliRoot), "shared-conv", "Shared", "", "", "", "2026-11-20 00:00:00+00:00", 0, 0)
+	asmWriteTranscript(t, cliRoot, "shared-conv", `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-20T00:00:00Z","content":"<USER_REQUEST>\nCLI copy\n</USER_REQUEST>"}`+"\n", oldTime)
+
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.MkdirAll(desktopRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(indexDBPath(cliRoot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(indexDBPath(desktopRoot), db, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asmWriteTranscript(t, desktopRoot, "shared-conv", `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T05:00:00Z","content":"<USER_REQUEST>\nWEB copy\n</USER_REQUEST>"}`+"\n", newTime)
+
+	restore := setReadSourceForTest(&asmFailingOpenReadSource{
+		ReadSource: vendors.LocalReadSource,
+		failPath:   transcriptPath(cliRoot, "shared-conv"),
+	})
+	t.Cleanup(restore)
+	since := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC).UnixMilli()
+	parsed, _, err := Collect(context.Background(), since)
+	if err != nil {
+		t.Fatalf("Collect(since): %v", err)
+	}
+	if len(parsed) != 1 || parsed[0].Session.Name == nil || *parsed[0].Session.Name != "WEB copy" {
+		t.Fatalf("Collect(since) = %+v, want the usable Desktop duplicate", parsed)
 	}
 }
 
