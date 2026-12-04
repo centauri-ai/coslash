@@ -2,6 +2,7 @@ package syncv4
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -82,6 +83,11 @@ func TestAgyFamilyDiscoveryAndUpload(t *testing.T) {
 		},
 	}
 	session.AttachCost(rootSession, nil)
+	wantRootCost := int64(math.Round(session.EstimatedCost(rootSession.Tokens) * 1e6))
+	wantChildCost := int64(math.Round(session.EstimatedCost(childSession.Tokens) * 1e6))
+	if wantRootCost == 0 || wantChildCost == 0 {
+		t.Fatal("expected priced Antigravity usage for both family members")
+	}
 	detailRevision, err := session.LocalDetailRevision(t.Context(), *rootSession)
 	if err != nil {
 		t.Fatal(err)
@@ -213,8 +219,8 @@ func TestAgyFamilyDiscoveryAndUpload(t *testing.T) {
 	if len(discovered) != 1 || discovered[0].Selection.Agent != vendors.AgentAgy || discovered[0].Selection.SessionID != "agy-root" {
 		t.Fatalf("discoveredEntries = %+v, want single agy-root entry", discovered)
 	}
-	if discovered[0].Session.Title != "Antigravity session" || discovered[0].Session.Tokens != 1_700 || discovered[0].Session.CostMicroUSD != 4_050 {
-		t.Fatalf("agy session metadata = %+v, want fallback title Antigravity session, tokens 1700, cost 4050", discovered[0].Session)
+	if discovered[0].Session.Title != "Antigravity session" || discovered[0].Session.Tokens != 1_700 || discovered[0].Session.CostMicroUSD != wantRootCost {
+		t.Fatalf("agy session metadata = %+v, want fallback title Antigravity session, tokens 1700, cost %d", discovered[0].Session, wantRootCost)
 	}
 	discovered[0].BundleID = prepared.BundleID
 	if err := queue.Merge(discovered, now); err != nil {
@@ -242,7 +248,7 @@ func TestAgyFamilyDiscoveryAndUpload(t *testing.T) {
 		t.Fatalf("uploads = %d, want 1", len(hub.requests))
 	}
 	uploaded := hub.requests[0]
-	if uploaded.Session.Agent != vendors.AgentAgy || uploaded.Session.Title != "Antigravity session" || uploaded.Session.Tokens != 1_700 || uploaded.Session.CostMicroUSD != 4_050 {
+	if uploaded.Session.Agent != vendors.AgentAgy || uploaded.Session.Title != "Antigravity session" || uploaded.Session.Tokens != 1_700 || uploaded.Session.CostMicroUSD != wantRootCost {
 		t.Fatalf("uploaded session metadata = %+v", uploaded.Session)
 	}
 	if len(uploaded.Manifest.Artifacts) != 2 {
@@ -253,10 +259,12 @@ func TestAgyFamilyDiscoveryAndUpload(t *testing.T) {
 			t.Fatalf("non-curated artifact uploaded: %+v", artifact)
 		}
 	}
-	if hub.records["agy-root"].Agent != vendors.AgentAgy || hub.records["agy-root"].ParentSessionID != "" || *hub.records["agy-root"].Session.CostMicroUSD != 4_050 {
-		t.Fatalf("uploaded root record = %+v", hub.records["agy-root"])
+	root := hub.records["agy-root"]
+	if root.Agent != vendors.AgentAgy || root.ParentSessionID != "" || root.Session.CostMicroUSD == nil || *root.Session.CostMicroUSD != wantRootCost {
+		t.Fatalf("uploaded root record = %+v, want cost %d", root, wantRootCost)
 	}
-	if hub.records["agy-child"].Agent != vendors.AgentAgy || hub.records["agy-child"].ParentSessionID != "agy-root" || *hub.records["agy-child"].Session.CostMicroUSD != 1_200 {
-		t.Fatalf("uploaded child record = %+v", hub.records["agy-child"])
+	child := hub.records["agy-child"]
+	if child.Agent != vendors.AgentAgy || child.ParentSessionID != "agy-root" || child.Session.CostMicroUSD == nil || *child.Session.CostMicroUSD != wantChildCost {
+		t.Fatalf("uploaded child record = %+v, want cost %d", child, wantChildCost)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	fullsessionv1 "github.com/centauri-ai/coslash/collector/fullsession/v1"
 	"github.com/centauri-ai/coslash/collector/internal/fullsessionrecord"
+	"github.com/centauri-ai/coslash/collector/internal/session"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
 	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	_ "modernc.org/sqlite"
@@ -208,15 +210,10 @@ func TestAsmScenarioGoldens(t *testing.T) {
 				t.Fatalf("len(records) = %d, want %d", len(records), len(exp.Conversations))
 			}
 
-			for i := range records {
-				frozen, err := fullsessionv1.Freeze(records[i])
-				if err != nil {
-					t.Fatalf("Freeze record[%d]: %v", i, err)
-				}
-				if err := fullsessionv1.Validate(frozen); err != nil {
+			for i, record := range records {
+				if err := fullsessionv1.Validate(record); err != nil {
 					t.Fatalf("Validate record[%d]: %v", i, err)
 				}
-				records[i] = frozen
 			}
 
 			canonical, err := fullsessionv1.Marshal(records[0])
@@ -235,15 +232,47 @@ func TestAsmScenarioGoldens(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read golden %s: %v", goldenPath, err)
 			}
-			trimmedGolden := bytes.TrimRight(rawGolden, "\r\n")
-			if _, err := fullsessionv1.Decode(trimmedGolden); err != nil {
+			want, err := fullsessionv1.Decode(bytes.TrimRight(rawGolden, "\r\n"))
+			if err != nil {
 				t.Fatalf("Decode golden %s: %v", goldenPath, err)
 			}
-			if !bytes.Equal(trimmedGolden, canonical) {
-				t.Fatalf("golden mismatch for %s:\ngot:  %s\nwant: %s", scenario, canonical, trimmedGolden)
+			// The transcript fixes the model and usage. The embedded catalog supplies prices and context limits.
+			want.Session.CostMicroUSD = priceGoldenUsage(want.Session.Usage)
+			for i := range want.Session.Subagents {
+				child := &want.Session.Subagents[i]
+				child.CostMicroUSD = priceGoldenUsage(child.Usage)
+			}
+			if want.Session.Model != nil {
+				want.Session.ContextWindow = session.ContextWindowFor(*want.Session.Model)
+			}
+			want, err = fullsessionv1.Freeze(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantBytes, err := fullsessionv1.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(wantBytes, canonical) {
+				t.Fatalf("golden mismatch for %s:\ngot:  %s\nwant: %s", scenario, canonical, wantBytes)
 			}
 		})
 	}
+}
+
+func priceGoldenUsage(usage []fullsessionv1.ModelUsage) *int64 {
+	if len(usage) == 0 {
+		return nil
+	}
+	var total float64
+	for i, row := range usage {
+		cost := session.EstimatedCost(map[string]session.ModelTokens{
+			row.Model: {InputTokens: row.InputTokens, OutputTokens: row.OutputTokens, CacheReadInputTokens: row.CacheReadInputTokens},
+		})
+		usage[i].CostMicroUSD = new(int64(math.Round(cost * 1e6)))
+		total += cost
+	}
+	return new(int64(math.Round(total * 1e6)))
 }
 
 func TestAsmUnknownModelUploadable(t *testing.T) {

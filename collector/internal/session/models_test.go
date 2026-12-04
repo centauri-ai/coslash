@@ -129,6 +129,11 @@ func TestAgyGeminiBareModelLookupAndExistingVendors(t *testing.T) {
 	if !ok {
 		t.Fatal("models.json missing gemini/gemini-4-carbon")
 	}
+	usage := map[string]ModelTokens{"gemini-4-carbon": {InputTokens: 1, OutputTokens: 2, CacheReadInputTokens: 4}}
+	wantCost := gemini4Want.Input + 2*gemini4Want.Output + 4*gemini4Want.CacheRead
+	if got := EstimatedCost(usage); got != wantCost {
+		t.Fatalf("Gemini estimate = %v, want %v", got, wantCost)
+	}
 	cases := []struct {
 		model     string
 		wantFound bool
