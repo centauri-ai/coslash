@@ -18,6 +18,7 @@ import (
 	"github.com/centauri-ai/coslash/collector/internal/remote"
 	"github.com/centauri-ai/coslash/collector/internal/session"
 	"github.com/centauri-ai/coslash/collector/internal/vendors"
+	"github.com/centauri-ai/coslash/collector/internal/vendors/agy"
 	sessionbackupv1 "github.com/centauri-ai/coslash/collector/sessionbackup/v1"
 	_ "modernc.org/sqlite"
 )
@@ -136,6 +137,83 @@ func TestAgyBackupProducerRejectsSSHAndHandlesMissingAndNonRoot(t *testing.T) {
 	_, err = mgrEmpty.Prepare(ctx, Selection{SourceKind: sessionbackupv1.SourceLocal, SourceID: "local", Agent: vendors.AgentAgy, SessionID: "root-id"})
 	if !errors.As(err, &prepErr) || !prepErr.SourceMissing {
 		t.Fatalf("missing agy root err = %+v", err)
+	}
+}
+
+func TestFreezeAgyFamilyFromDesktopStore(t *testing.T) {
+	home, cliRoot, _, _, _ := setupAgyBackupFixture(t)
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.Rename(cliRoot, desktopRoot); err != nil {
+		t.Fatal(err)
+	}
+
+	staging := t.TempDir()
+	frozen, err := freezeAgyFamilyFromRoots(
+		context.Background(),
+		staging,
+		[]string{cliRoot, desktopRoot},
+		"root-id",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("freezeAgyFamilyFromRoots(desktop) error: %v", err)
+	}
+	if len(frozen.ids) != 2 || frozen.ids[0] != "root-id" || frozen.ids[1] != "child-id" {
+		t.Fatalf("frozen ids = %v, want [root-id child-id]", frozen.ids)
+	}
+}
+
+func TestFreezeAgyFamilyContinuesAfterUnusableDuplicateRoot(t *testing.T) {
+	home, cliRoot, dbPath, rootTranscript, childTranscript := setupAgyBackupFixture(t)
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.MkdirAll(desktopRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agy.IndexDBPath(desktopRoot), db, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	desktopTranscript := []byte("{\"store\":\"desktop\"}\n")
+	for id, sourcePath := range map[string]string{"root-id": rootTranscript, "child-id": childTranscript} {
+		content := desktopTranscript
+		if id == "child-id" {
+			content, err = os.ReadFile(sourcePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		target := agy.TranscriptPath(desktopRoot, id)
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(rootTranscript); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(rootTranscript, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	staging := t.TempDir()
+	frozen, err := freezeAgyFamilyFromRoots(context.Background(), staging, []string{cliRoot, desktopRoot}, "root-id", nil)
+	if err != nil {
+		t.Fatalf("freezeAgyFamilyFromRoots() error: %v", err)
+	}
+	if len(frozen.ids) != 2 || frozen.ids[0] != "root-id" || frozen.ids[1] != "child-id" {
+		t.Fatalf("frozen ids = %v, want [root-id child-id]", frozen.ids)
+	}
+	gotTranscript, err := os.ReadFile(filepath.Join(staging, "members", "root-id", "raw", "agy-transcript.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotTranscript) != string(desktopTranscript) {
+		t.Fatalf("frozen transcript = %q, want Desktop copy %q", gotTranscript, desktopTranscript)
 	}
 }
 

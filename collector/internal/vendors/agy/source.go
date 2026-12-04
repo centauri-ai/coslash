@@ -34,45 +34,96 @@ func setReadSourceForTest(rs vendors.ReadSource) func() {
 	}
 }
 
-// Collect reads the Antigravity index and transcripts, assembling conversation
-// families, token usage, pricing, and live session metadata.
+// Collect reads all configured Antigravity indexes and transcripts, assembling
+// conversation families, token usage, pricing, and live session metadata.
 func Collect(ctx context.Context, since int64) ([]*vendors.ParsedSession, *vendors.SessionMetadata, error) {
 	metadata := vendors.EmptySessionMetadata()
 	metadata.LivenessChecked = true
 	if err := ctx.Err(); err != nil {
 		return nil, metadata, err
 	}
-	root, err := Root()
+	roots, err := Roots()
 	if err != nil {
 		return []*vendors.ParsedSession{}, metadata, nil
-	}
-	families, _, err := resolveFamilies(ctx, root)
-	if err != nil {
-		return nil, metadata, err
 	}
 
 	now := time.Now()
 	parsed := make([]*vendors.ParsedSession, 0)
+	seen := make(map[string]bool)
+	familySets := make([][]Family, len(roots))
+	remainingCopies := make(map[string]int)
 
-	for _, fam := range families {
+	for i, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, metadata, err
 		}
-		if since > 0 && !fam.LatestModified.IsZero() && fam.LatestModified.UnixMilli() < since && !isFamilyLive(root, fam, now) {
-			continue
-		}
-		members, famLive, famLatestMs, err := loadFamilyMembers(ctx, root, fam, metadata, now)
+		families, _, err := resolveFamilies(ctx, root)
 		if err != nil {
 			return nil, metadata, err
 		}
-		if len(members) == 0 {
-			continue
+		familySets[i] = families
+		for _, fam := range families {
+			for _, memberID := range fam.MemberIDs {
+				remainingCopies[memberID]++
+			}
 		}
-		if since > 0 && !famLive && famLatestMs < since {
-			continue
+	}
+
+	for i, root := range roots {
+		families := familySets[i]
+		for _, fam := range families {
+			for _, memberID := range fam.MemberIDs {
+				remainingCopies[memberID]--
+			}
 		}
-		for _, m := range members {
-			parsed = append(parsed, m.parsed)
+		for _, fam := range families {
+			if err := ctx.Err(); err != nil {
+				return nil, metadata, err
+			}
+			if since > 0 && !fam.LatestModified.IsZero() && fam.LatestModified.UnixMilli() < since && !isFamilyLive(root, fam, now) {
+				hasLaterCopy := false
+				for _, memberID := range fam.MemberIDs {
+					if remainingCopies[memberID] > 0 {
+						hasLaterCopy = true
+						break
+					}
+				}
+				if !hasLaterCopy {
+					for _, memberID := range fam.MemberIDs {
+						seen[memberID] = true
+					}
+					continue
+				}
+				members, _, _, err := loadFamilyMembers(ctx, root, fam, vendors.EmptySessionMetadata(), now)
+				if err != nil {
+					return nil, metadata, err
+				}
+				for _, member := range members {
+					seen[member.parsed.Session.ID] = true
+				}
+				continue
+			}
+			members, famLive, famLatestMs, err := loadFamilyMembers(ctx, root, fam, metadata, now)
+			if err != nil {
+				return nil, metadata, err
+			}
+			if len(members) == 0 {
+				continue
+			}
+			unique := make([]*parsedMember, 0, len(members))
+			for _, m := range members {
+				if seen[m.parsed.Session.ID] {
+					continue
+				}
+				seen[m.parsed.Session.ID] = true
+				unique = append(unique, m)
+			}
+			if since > 0 && !famLive && famLatestMs < since {
+				continue
+			}
+			for _, m := range unique {
+				parsed = append(parsed, m.parsed)
+			}
 		}
 	}
 
@@ -99,46 +150,53 @@ func GetSessionFamily(ctx context.Context, id string) ([]*vendors.ParsedSession,
 	if !isSafeID(id) {
 		return nil, metadata, nil
 	}
-	root, err := Root()
+	roots, err := Roots()
 	if err != nil {
 		return nil, metadata, nil
-	}
-	if _, _, err := verifyTranscriptPath(root, id, currentReadSource()); err != nil {
-		return nil, metadata, nil
-	}
-	families, _, err := resolveFamilies(ctx, root)
-	if err != nil {
-		return nil, metadata, err
 	}
 
-	var target *Family
-	for i := range families {
-		for _, memberID := range families[i].MemberIDs {
-			if memberID == id {
-				target = &families[i]
+	for _, root := range roots {
+		if err := ctx.Err(); err != nil {
+			return nil, metadata, err
+		}
+		if _, _, err := verifyTranscriptPath(root, id, currentReadSource()); err != nil {
+			continue
+		}
+		families, _, err := resolveFamilies(ctx, root)
+		if err != nil {
+			return nil, metadata, err
+		}
+
+		var target *Family
+		for i := range families {
+			for _, memberID := range families[i].MemberIDs {
+				if memberID == id {
+					target = &families[i]
+					break
+				}
+			}
+			if target != nil {
 				break
 			}
 		}
-		if target != nil {
-			break
+		if target == nil {
+			continue
 		}
-	}
-	if target == nil {
-		return nil, metadata, nil
-	}
 
-	members, _, _, err := loadFamilyMembers(ctx, root, *target, metadata, time.Now())
-	if err != nil {
-		return nil, metadata, err
+		members, _, _, err := loadFamilyMembers(ctx, root, *target, metadata, time.Now())
+		if err != nil {
+			return nil, metadata, err
+		}
+		if len(members) == 0 {
+			return nil, metadata, nil
+		}
+		out := make([]*vendors.ParsedSession, 0, len(members))
+		for _, m := range members {
+			out = append(out, m.parsed)
+		}
+		return out, metadata, nil
 	}
-	if len(members) == 0 {
-		return nil, metadata, nil
-	}
-	out := make([]*vendors.ParsedSession, 0, len(members))
-	for _, m := range members {
-		out = append(out, m.parsed)
-	}
-	return out, metadata, nil
+	return nil, metadata, nil
 }
 
 // GetSessionFacts loads the session facts for id.
@@ -215,11 +273,11 @@ func parseConversation(
 	metadata *vendors.SessionMetadata,
 ) (*parsedMember, bool, bool) {
 	tPath := transcriptPath(root, row.ID)
-	key := transcriptCacheKey(row.ID, info)
+	key := transcriptCacheKey(row.ID, tPath, info)
 
 	if cached, extra, ok := lookupCachedConversation(key); ok {
 		live := isConversationLive(root, row, info, extra.LastAt, now)
-		applyConversationOverlay(cached, &extra, row, info, tPath, live, now, metadata)
+		applyConversationOverlay(cached, &extra, root, row, info, tPath, live, now, metadata)
 		return &parsedMember{row: row, info: info, parsed: cached, extra: extra}, live, true
 	}
 
@@ -241,7 +299,7 @@ func parseConversation(
 		}
 	}
 
-	entrypoint := vendors.AgentAgy
+	entrypoint := entrypointForRoot(root)
 	s := &session.Session{
 		ID:               row.ID,
 		Agent:            vendors.AgentAgy,
@@ -274,7 +332,7 @@ func parseConversation(
 		UnknownTypes:  tr.UnknownTypes,
 		InTurn:        baseInTurn,
 		EOFUnpaired:   tr.EOFUnpaired,
-		Title:         cmp.Or(tr.Title, trTitle(tr.FirstRequest)),
+		Title:         cmp.Or(tr.Title, trTitle(tr.FirstRequest), trTitle(row.Title)),
 		LastReply:     tr.LastReply,
 		StartedAt:     tr.StartedAt,
 		LastAt:        tr.LastAt,
@@ -292,7 +350,7 @@ func parseConversation(
 	}
 
 	storeCachedConversation(key, parsed, extra)
-	applyConversationOverlay(parsed, &extra, row, info, tPath, live, now, metadata)
+	applyConversationOverlay(parsed, &extra, root, row, info, tPath, live, now, metadata)
 	return &parsedMember{row: row, info: info, parsed: parsed, extra: extra}, live, true
 }
 
@@ -310,6 +368,7 @@ func isConversationLive(root string, row indexRow, info fs.FileInfo, lastAt, now
 func applyConversationOverlay(
 	parsed *vendors.ParsedSession,
 	extra *cachedTranscriptExtra,
+	root string,
 	row indexRow,
 	info fs.FileInfo,
 	tPath string,
@@ -324,7 +383,7 @@ func applyConversationOverlay(
 	s.ID = row.ID
 	s.Agent = vendors.AgentAgy
 	s.WorkingDirectory = firstWorkspacePath(row.WorkspaceURIs)
-	entrypoint := vendors.AgentAgy
+	entrypoint := entrypointForRoot(root)
 	s.Entrypoint = &entrypoint
 
 	parsed.LogPath = tPath

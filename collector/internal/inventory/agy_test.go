@@ -423,6 +423,78 @@ func TestAgyInventoryScan500IsFast(t *testing.T) {
 	}
 }
 
+func TestAgyInventoryDiscoversDesktopStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("AGY_HOME", "")
+
+	desktopRoot := filepath.Join(home, ".gemini", "antigravity")
+	stamp := now.Add(-time.Hour)
+	createAgyTestDB(t, filepath.Join(desktopRoot, "conversation_summaries.db"), []agyTestRow{
+		{id: "desktop-1", title: "Desktop Session", lastModified: stamp.Unix()},
+	})
+	desktopTranscript := writeAgyTranscript(t, desktopRoot, "desktop-1", "{\"step_index\":0,\"type\":\"USER_INPUT\"}\n", stamp)
+
+	snapshot, err := Scan(context.Background(), Options{Home: home, OpenCodeDB: filepath.Join(home, "none.db"), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range snapshot.Missing {
+		if m == vendors.AgentAgy {
+			t.Fatalf("expected agy not to be missing when desktop store exists: %+v", snapshot.Missing)
+		}
+	}
+	found := false
+	for _, f := range snapshot.Files {
+		if f.Agent == vendors.AgentAgy && f.Path == desktopTranscript && f.Session && f.FamilyID == "desktop-1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("desktop transcript %q not found in inventory files: %+v", desktopTranscript, snapshot.Files)
+	}
+}
+
+func TestAgyInventoryCountsOverlappingSessionOnce(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("AGY_HOME", "")
+
+	stamp := now.Add(-time.Hour)
+	roots := []string{AgyRoot(home), filepath.Join(home, ".gemini", "antigravity")}
+	for _, root := range roots {
+		createAgyTestDB(t, filepath.Join(root, "conversation_summaries.db"), []agyTestRow{
+			{id: "shared-session", title: "Shared", lastModified: stamp.Unix()},
+		})
+		writeAgyTranscript(t, root, "shared-session", "{\"step_index\":0}\n", stamp)
+	}
+
+	snapshot, err := Scan(context.Background(), Options{Home: home, OpenCodeDB: filepath.Join(home, "none.db"), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agyFiles, sessionMarkers int
+	for _, file := range snapshot.Files {
+		if file.Agent != vendors.AgentAgy {
+			continue
+		}
+		agyFiles++
+		if file.Session {
+			sessionMarkers++
+		}
+	}
+	if agyFiles != 4 || sessionMarkers != 1 {
+		t.Fatalf("Antigravity files=%d session markers=%d, want all 4 files and one session marker", agyFiles, sessionMarkers)
+	}
+	if got := snapshot.Inventory().Windows.All.Sessions; got != 1 {
+		t.Fatalf("inventory sessions = %d, want 1", got)
+	}
+}
+
 func BenchmarkAgyInventoryScan500(b *testing.B) {
 	home, missingDB := setup500AgyStore(b)
 	opts := Options{Home: home, OpenCodeDB: missingDB, Now: now}

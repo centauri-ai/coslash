@@ -1,7 +1,7 @@
-// Package agy reads Antigravity CLI (agy) sessions for coSlash Local.
+// Package agy reads Antigravity CLI (agy) and Antigravity Desktop sessions for coSlash Local.
 //
-// agy stores each conversation under ~/.gemini/antigravity-cli (or $AGY_HOME,
-// a coSlash-only override used by tests):
+// Antigravity stores each conversation under ~/.gemini/antigravity-cli (CLI) and
+// ~/.gemini/antigravity (Desktop), or a single $AGY_HOME override used by tests:
 //
 //   - conversation_summaries.db: SQLite (WAL) index with one row per
 //     conversation: workspace URIs, parent conversation, agent name, battle
