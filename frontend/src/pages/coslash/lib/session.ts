@@ -382,6 +382,7 @@ const MODALITIES: Record<string, string> = {
   'grok-headless': 'Headless',
   'grok-subagent': 'Subagent',
   'agy-cli': 'CLI',
+  'agy-desktop': 'Desktop',
   'sdk-cli': 'Autonomous',
   'sdk-ts': 'Autonomous',
   'sdk-py': 'Autonomous',

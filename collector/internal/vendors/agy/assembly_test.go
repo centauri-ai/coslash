@@ -755,7 +755,7 @@ func TestAsmLiveRunningToolsAndInteractiveStatus(t *testing.T) {
 	if !ok {
 		t.Fatal("parseConversation failed")
 	}
-	applyConversationOverlay(pm.parsed, &pm.extra, row, info, tPath, true, now, meta)
+	applyConversationOverlay(pm.parsed, &pm.extra, root, row, info, tPath, true, now, meta)
 	if !pm.parsed.InTurn {
 		t.Fatal("expected InTurn=true when live session has unpaired tool call at EOF")
 	}
@@ -786,7 +786,7 @@ func TestAsmLiveRunningToolsAndInteractiveStatus(t *testing.T) {
 	if !ok {
 		t.Fatal("parseConversation(live-settled) failed")
 	}
-	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, settledRow, settledInfo, settledPath, true, now, metaSettled)
+	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, root, settledRow, settledInfo, settledPath, true, now, metaSettled)
 	if pmSettled.parsed.InTurn {
 		t.Fatal("settled live conversation must have InTurn=false")
 	}
@@ -798,7 +798,7 @@ func TestAsmLiveRunningToolsAndInteractiveStatus(t *testing.T) {
 	}
 	// Within 2m activity window -> LiveStatus decides "busy".
 	recentNow := time.Date(2026, 12, 1, 3, 51, 0, 0, time.UTC)
-	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, settledRow, settledInfo, settledPath, true, recentNow, metaSettled)
+	applyConversationOverlay(pmSettled.parsed, &pmSettled.extra, root, settledRow, settledInfo, settledPath, true, recentNow, metaSettled)
 	if pmSettled.parsed.Session.Status == nil || *pmSettled.parsed.Session.Status != "busy" {
 		t.Fatalf("recent settled live Status = %v, want busy", pmSettled.parsed.Session.Status)
 	}

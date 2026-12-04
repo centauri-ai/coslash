@@ -115,3 +115,39 @@ func TestHealthSkipsMissingTranscript(t *testing.T) {
 		t.Fatalf("SkippedTotal=%d len(Skipped)=%d, want 1", got.SkippedTotal, len(got.Skipped))
 	}
 }
+
+func TestHealthDesktopOnlyAndCombinedStores(t *testing.T) {
+	home := copyScenario(t, "v153-simple")
+	cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	desktopDir := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.Rename(cliDir, desktopDir); err != nil {
+		t.Fatal(err)
+	}
+	idxSetHome(t, home)
+
+	got := Health(t.Context())
+	if got.Err != nil {
+		t.Fatalf("Health(desktop-only) Err = %v, want nil", got.Err)
+	}
+	if got.Missing {
+		t.Fatal("Health(desktop-only) Missing = true, want false")
+	}
+	if got.Root != desktopDir {
+		t.Errorf("Health(desktop-only) Root = %q, want %q", got.Root, desktopDir)
+	}
+	if got.Entries != 1 || got.Sessions != 1 {
+		t.Errorf("Health(desktop-only) Entries=%d Sessions=%d, want 1 and 1", got.Entries, got.Sessions)
+	}
+
+	cliSrc := copyScenario(t, "v1520-subagent")
+	if err := os.Rename(filepath.Join(cliSrc, ".gemini", "antigravity-cli"), cliDir); err != nil {
+		t.Fatal(err)
+	}
+	combined := Health(t.Context())
+	if combined.Err != nil || combined.Missing {
+		t.Fatalf("Health(combined) = %+v", combined)
+	}
+	if combined.Entries != 3 || combined.Sessions != 2 {
+		t.Errorf("Health(combined) Entries=%d Sessions=%d, want 3 and 2", combined.Entries, combined.Sessions)
+	}
+}
