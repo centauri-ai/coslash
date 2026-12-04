@@ -37,6 +37,7 @@ func Health(ctx context.Context) vendors.SourceHealth {
 		rootWithData  string
 		totalEntries  int
 		totalSessions int
+		seenSessions  = make(map[string]bool)
 	)
 
 	for _, root := range roots {
@@ -92,7 +93,12 @@ func Health(ctx context.Context) vendors.SourceHealth {
 				rootWithData = root
 			}
 			totalEntries += len(kept)
-			totalSessions += len(buildFamiliesFromMembers(source, kept))
+			for _, fam := range buildFamiliesFromMembers(source, kept) {
+				if !seenSessions[fam.ID] {
+					seenSessions[fam.ID] = true
+					totalSessions++
+				}
+			}
 		}
 	}
 

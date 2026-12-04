@@ -407,6 +407,7 @@ func scanAgyRoots(ctx context.Context, roots []string, tracker *Tracker) ([]File
 		allFiles   []File
 		allSkipped int
 		foundAny   bool
+		seenFamily = map[string]bool{}
 	)
 	for _, root := range roots {
 		files, missing, skipped, err := scanAgy(ctx, root, tracker)
@@ -417,6 +418,15 @@ func scanAgyRoots(ctx context.Context, roots []string, tracker *Tracker) ([]File
 			foundAny = true
 		}
 		allSkipped += skipped
+		for i := range files {
+			if files[i].Session {
+				if seenFamily[files[i].FamilyID] {
+					files[i].Session = false
+				} else {
+					seenFamily[files[i].FamilyID] = true
+				}
+			}
+		}
 		allFiles = append(allFiles, files...)
 	}
 	return allFiles, !foundAny, allSkipped, nil

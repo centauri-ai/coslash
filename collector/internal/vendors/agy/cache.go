@@ -22,16 +22,16 @@ type cachedTranscriptExtra struct {
 	LastAt        time.Time      `json:"lastAt,omitempty"`
 }
 
-func transcriptFingerprint(id string, info fs.FileInfo) string {
-	return fmt.Sprintf("%s:%d:%d:%s", id, info.Size(), info.ModTime().UnixNano(), ParserVersion)
+func transcriptFingerprint(id, path string, info fs.FileInfo) string {
+	return fmt.Sprintf("%s:%s:%d:%d:%s", id, path, info.Size(), info.ModTime().UnixNano(), ParserVersion)
 }
 
-func transcriptCacheKey(id string, info fs.FileInfo) vendors.CacheKey {
+func transcriptCacheKey(id, path string, info fs.FileInfo) vendors.CacheKey {
 	return vendors.CacheKey{
 		Agent:       vendors.AgentAgy,
 		Identity:    id,
 		Version:     ParserVersion,
-		Fingerprint: transcriptFingerprint(id, info),
+		Fingerprint: transcriptFingerprint(id, path, info),
 	}
 }
 

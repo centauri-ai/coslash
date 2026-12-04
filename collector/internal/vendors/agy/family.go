@@ -116,7 +116,7 @@ func battleCandidateEarlier(a, b battleCandidate) bool {
 }
 
 func memberTranscriptStartTime(source vendors.ReadSource, member indexedMember) time.Time {
-	if _, extra, ok := lookupCachedConversation(transcriptCacheKey(member.row.ID, member.info)); ok && !extra.StartedAt.IsZero() {
+	if _, extra, ok := lookupCachedConversation(transcriptCacheKey(member.row.ID, member.transcriptPath, member.info)); ok && !extra.StartedAt.IsZero() {
 		return extra.StartedAt
 	}
 	f, err := source.Open(member.transcriptPath)

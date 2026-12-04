@@ -179,23 +179,29 @@ func freezeAgyFamilyFromRoots(ctx context.Context, staging string, agyRoots []st
 		members        map[string]agyRawMember
 		ids            []string
 		lastMissingErr error
+		candidateErr   error
 	)
 	for _, root := range agyRoots {
 		candidateRoot, err := resolveAgyRoot(root)
 		if err != nil {
 			if isSourceMissing(err) {
 				lastMissingErr = err
-				continue
+			} else if candidateErr == nil {
+				candidateErr = err
 			}
-			return nil, err
+			continue
 		}
 		candidateMembers, candidateIDs, err := loadAgyFamilyMembers(ctx, candidateRoot, sessionID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			if isSourceMissing(err) {
 				lastMissingErr = err
-				continue
+			} else if candidateErr == nil {
+				candidateErr = err
 			}
-			return nil, err
+			continue
 		}
 		resolvedRoot = candidateRoot
 		members = candidateMembers
@@ -203,6 +209,9 @@ func freezeAgyFamilyFromRoots(ctx context.Context, staging string, agyRoots []st
 		break
 	}
 	if resolvedRoot == "" {
+		if candidateErr != nil {
+			return nil, candidateErr
+		}
 		if lastMissingErr != nil {
 			return nil, lastMissingErr
 		}
