@@ -943,17 +943,13 @@ func TestAsmParseCacheSeparatesAntigravityStores(t *testing.T) {
 	if err := os.Rename(cliRoot, desktopRoot); err != nil {
 		t.Fatal(err)
 	}
-	desktopInfo, err := os.Stat(transcriptPath(desktopRoot, "shared-conv"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(transcriptPath(desktopRoot, "shared-conv"), []byte(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-30T19:45:02Z","content":"<USER_REQUEST>\nWEB copy\n</USER_REQUEST>"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(transcriptPath(desktopRoot, "shared-conv"), stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
-	desktopInfo, err = os.Stat(transcriptPath(desktopRoot, "shared-conv"))
+	desktopInfo, err := os.Stat(transcriptPath(desktopRoot, "shared-conv"))
 	if err != nil {
 		t.Fatal(err)
 	}
