@@ -167,6 +167,19 @@ func TestProtocolHandlerDoctorCheckSkipsHostsThatCannotRegister(t *testing.T) {
 	}
 }
 
+func TestProtocolHandlerDoctorCheckSkipsCustomHome(t *testing.T) {
+	home := setProtocolHandlerTestHome(t)
+	t.Setenv("COSLASH_HOME", filepath.Join(home, "isolated"))
+	useFakeProtocolHandlerBackend(t, &fakeProtocolHandlerBackend{})
+	useProtocolHandlerRegistrable(t, true)
+
+	snapshot := &diagnostics.Snapshot{}
+	addProtocolHandlerDoctorCheck(snapshot)
+	if len(snapshot.Checks) != 0 {
+		t.Fatalf("doctor link check with a custom COSLASH_HOME = %#v", snapshot.Checks)
+	}
+}
+
 func TestProtocolHandlerDoctorStates(t *testing.T) {
 	setProtocolHandlerTestHome(t)
 	fake := &fakeProtocolHandlerBackend{}
