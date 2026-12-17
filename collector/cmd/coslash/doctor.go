@@ -187,7 +187,7 @@ var protocolHandlerRegistrable = func() bool {
 }
 
 func addProtocolHandlerDoctorCheck(snapshot *diagnostics.Snapshot) {
-	if !protocolHandlerRegistrable() {
+	if !usesDefaultHome() || !protocolHandlerRegistrable() {
 		return
 	}
 	state := protocolHandlerState()
